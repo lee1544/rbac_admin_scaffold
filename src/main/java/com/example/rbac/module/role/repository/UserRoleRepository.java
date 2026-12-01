@@ -15,6 +15,11 @@ public interface UserRoleRepository extends JpaRepository<UserRole, Integer> {
 
     List<UserRole> findByUserId(Integer userId);
 
+    /**
+     * Batch lookup used when a page of users needs their roles in one query.
+     */
+    List<UserRole> findByUserIdIn(Collection<Integer> userIds);
+
     List<UserRole> findByRoleId(Integer roleId);
 
     /**

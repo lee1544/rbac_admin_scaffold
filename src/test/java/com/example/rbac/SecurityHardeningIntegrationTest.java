@@ -21,6 +21,7 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -225,6 +226,78 @@ class SecurityHardeningIntegrationTest {
         assignPermissions(adminToken, roleId, userViewId);
         codes = getPermissionCodes(adminToken, roleId);
         assertTrue(codes.contains("user:view"));
+    }
+
+    @Test
+    void disablingAccountRevokesCachedSession() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String username = unique("disableuser");
+        int userId = createUser(adminToken, username, "initial123", null);
+        String userToken = login(username, "initial123");
+
+        // Populate the short-lived session cache for this user.
+        mockMvc.perform(get("/api/auth/userinfo").header("Authorization", bearer(userToken)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/users/" + userId + "/status")
+                        .param("status", "0")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk());
+
+        // The cached snapshot must be evicted instead of keeping the account usable.
+        mockMvc.perform(get("/api/auth/userinfo").header("Authorization", bearer(userToken)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void userListJoinsOrganizationAndRoleNames() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String username = unique("listuser");
+        int userId = createUser(adminToken, username, "initial123", null);
+
+        MvcResult result = mockMvc.perform(get("/api/users")
+                        .param("page", "0")
+                        .param("size", "100")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode items = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("items");
+        JsonNode target = null;
+        for (JsonNode item : items) {
+            if (item.path("id").asInt() == userId) {
+                target = item;
+            }
+        }
+        assertTrue(target != null, "created user should be listed");
+        assertFalse(target.path("orgName").asText().trim().isEmpty(), "organization name is resolved");
+        assertEquals(1, target.path("roleIds").size());
+        assertEquals(target.path("roleIds").size(), target.path("roleNames").size());
+        assertFalse(target.path("roleNames").get(0).asText().trim().isEmpty());
+    }
+
+    @Test
+    void roleListJoinsPermissions() throws Exception {
+        String adminToken = login("admin", "admin123");
+        int roleId = createRole(adminToken, unique("LISTPERM"), "列表权限角色");
+        int orgViewId = permissionRepository.findByPermissionCode("org:view").get().getId();
+        assignPermissions(adminToken, roleId, orgViewId);
+
+        MvcResult result = mockMvc.perform(get("/api/roles")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode items = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        JsonNode target = null;
+        for (JsonNode item : items) {
+            if (item.path("id").asInt() == roleId) {
+                target = item;
+            }
+        }
+        assertTrue(target != null, "created role should be listed");
+        List<String> codes = new ArrayList<>();
+        target.path("permissions").forEach(node -> codes.add(node.path("permissionCode").asText()));
+        assertTrue(codes.contains("org:view"));
     }
 
     private int findRoleId(String adminToken, int userId, String roleCodePrefix) throws Exception {

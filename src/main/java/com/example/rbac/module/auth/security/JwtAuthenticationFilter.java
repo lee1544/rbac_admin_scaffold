@@ -1,7 +1,9 @@
 package com.example.rbac.module.auth.security;
 
 import com.example.rbac.common.constant.SystemConstants;
+import com.example.rbac.common.security.AuthenticatedUser;
 import com.example.rbac.common.security.UserPermissionCache;
+import com.example.rbac.common.security.UserSessionCache;
 import com.example.rbac.module.organization.entity.Organization;
 import com.example.rbac.module.organization.repository.OrganizationRepository;
 import com.example.rbac.module.permission.service.PermissionService;
@@ -37,6 +39,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserRoleService userRoleService;
     private final PermissionService permissionService;
     private final UserPermissionCache userPermissionCache;
+    private final UserSessionCache userSessionCache;
 
     @Value("${dev.bypass-token:}")
     private String bypassToken;
@@ -47,7 +50,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                    OrganizationRepository organizationRepository,
                                    UserRoleService userRoleService,
                                    PermissionService permissionService,
-                                   UserPermissionCache userPermissionCache) {
+                                   UserPermissionCache userPermissionCache,
+                                   UserSessionCache userSessionCache) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.jwtTokenBlacklist = jwtTokenBlacklist;
         this.userRepository = userRepository;
@@ -55,6 +59,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         this.userRoleService = userRoleService;
         this.permissionService = permissionService;
         this.userPermissionCache = userPermissionCache;
+        this.userSessionCache = userSessionCache;
     }
 
     @Override
@@ -66,8 +71,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null && !jwtTokenBlacklist.isInvalid(token)) {
             if (StringUtils.hasText(bypassToken) && bypassToken.equals(token)) {
                 authenticateDeveloper(request);
-            } else if (jwtTokenProvider.validateToken(token)) {
-                authenticateUser(request, token);
+            } else {
+                // One parse yields every claim; validateToken/getXxx would parse 3-4 times.
+                JwtTokenProvider.TokenPayload payload = jwtTokenProvider.parseToken(token);
+                if (payload != null) {
+                    authenticateUser(request, payload);
+                }
             }
         }
 
@@ -92,29 +101,45 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 });
     }
 
-    private void authenticateUser(HttpServletRequest request, String token) {
-        String username = jwtTokenProvider.getUsername(token);
-        Integer userId = jwtTokenProvider.getUserId(token);
-        Integer tokenVersion = jwtTokenProvider.getTokenVersion(token);
-
-        Optional<User> userOptional = userRepository.findById(userId)
-                .filter(user -> user.getUsername().equals(username))
-                .filter(user -> Objects.equals(user.getTokenVersion(), tokenVersion))
-                .filter(this::isActiveUser);
-        if (!userOptional.isPresent()) {
+    private void authenticateUser(HttpServletRequest request, JwtTokenProvider.TokenPayload payload) {
+        AuthenticatedUser user = loadSession(payload.getUserId());
+        if (user == null
+                || !user.isActive()
+                || !user.getUsername().equals(payload.getUsername())
+                || !Objects.equals(user.getTokenVersion(), payload.getTokenVersion())) {
             // Deleted/disabled account or a token revoked by a password change: 401.
             return;
         }
-        User user = userOptional.get();
 
-        List<String> permissions = loadPermissions(user.getId());
+        List<String> permissions = loadPermissions(user.getUserId());
 
-        request.setAttribute("userId", user.getId());
+        request.setAttribute("userId", user.getUserId());
         request.setAttribute("orgId", user.getOrgId());
         request.setAttribute("username", user.getUsername());
         request.setAttribute("userPermissions", permissions);
 
         setAuthentication(user.getUsername(), permissions);
+    }
+
+    /**
+     * Reads the account snapshot from the short-lived cache, falling back to the
+     * database on a miss. A missing account is cached too, so a stale token cannot
+     * force a query on every request.
+     */
+    private AuthenticatedUser loadSession(Integer userId) {
+        Optional<AuthenticatedUser> cached = userSessionCache.get(userId);
+        if (cached != null) {
+            return cached.orElse(null);
+        }
+        Optional<AuthenticatedUser> loaded = userRepository.findById(userId)
+                .map(user -> new AuthenticatedUser(
+                        user.getId(),
+                        user.getUsername(),
+                        user.getOrgId(),
+                        user.getTokenVersion(),
+                        isActiveUser(user)));
+        userSessionCache.put(userId, loaded);
+        return loaded.orElse(null);
     }
 
     private void setAuthentication(String username, List<String> permissions) {

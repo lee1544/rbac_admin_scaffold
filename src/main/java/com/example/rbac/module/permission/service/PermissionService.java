@@ -14,10 +14,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -118,6 +122,35 @@ public class PermissionService {
 
     public List<Permission> getPermissionsByRoleId(Integer roleId) {
         return permissionRepository.findByRoleIds(Collections.singletonList(roleId));
+    }
+
+    /**
+     * Loads the permissions of several roles with two queries instead of one per role.
+     * Returns an empty list for roles without permissions.
+     */
+    public Map<Integer, List<Permission>> getPermissionsByRoleIds(Collection<Integer> roleIds) {
+        if (roleIds == null || roleIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<RolePermission> relations = rolePermissionRepository.findByRoleIdIn(roleIds);
+        if (relations.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Set<Integer> permissionIds = relations.stream()
+                .map(RolePermission::getPermissionId)
+                .collect(Collectors.toSet());
+        Map<Integer, Permission> permissionsById = permissionRepository.findAllById(permissionIds).stream()
+                .collect(Collectors.toMap(Permission::getId, permission -> permission));
+
+        Map<Integer, List<Permission>> result = new HashMap<>();
+        for (RolePermission relation : relations) {
+            Permission permission = permissionsById.get(relation.getPermissionId());
+            if (permission != null) {
+                result.computeIfAbsent(relation.getRoleId(), key -> new ArrayList<>()).add(permission);
+            }
+        }
+        result.values().forEach(list -> list.sort(Comparator.comparing(Permission::getId)));
+        return result;
     }
 
     public List<Permission> getPermissionsByIds(Collection<Integer> permissionIds) {

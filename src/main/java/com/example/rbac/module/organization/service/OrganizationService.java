@@ -2,6 +2,7 @@ package com.example.rbac.module.organization.service;
 
 import com.example.rbac.common.constant.SystemConstants;
 import com.example.rbac.common.event.UserPermissionsChangedEvent;
+import com.example.rbac.common.event.UserSecurityStateChangedEvent;
 import com.example.rbac.common.exception.BusinessException;
 import com.example.rbac.common.exception.ForbiddenException;
 import com.example.rbac.common.exception.NotFoundException;
@@ -160,13 +161,20 @@ public class OrganizationService {
             organization.setOrgName(orgName);
         }
 
+        Integer previousStatus = organization.getStatus();
         if (request.getDescription() != null) {
             organization.setDescription(request.getDescription());
         }
         if (request.getStatus() != null) {
             organization.setStatus(request.getStatus());
         }
-        return organizationRepository.save(organization);
+        Organization saved = organizationRepository.save(organization);
+        if (!Objects.equals(previousStatus, saved.getStatus())) {
+            // Disabling an organization must invalidate its members on this instance.
+            userRepository.findByOrgId(saved.getId()).forEach(user ->
+                    eventPublisher.publishEvent(new UserSecurityStateChangedEvent(user.getId())));
+        }
+        return saved;
     }
 
     /**
@@ -184,6 +192,7 @@ public class OrganizationService {
         List<User> users = userRepository.findByOrgId(id);
         for (User user : users) {
             eventPublisher.publishEvent(new UserPermissionsChangedEvent(user.getId()));
+            eventPublisher.publishEvent(new UserSecurityStateChangedEvent(user.getId()));
             userRoleRepository.deleteByUserId(user.getId());
         }
         userRepository.deleteAll(users);

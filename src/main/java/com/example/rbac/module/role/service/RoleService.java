@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -60,7 +61,13 @@ public class RoleService {
 
     public List<Role> getRolesByOrgId(Integer orgId, String roleName) {
         List<Role> roles = roleRepository.searchByOrgId(orgId, roleName);
-        roles.forEach(role -> role.setPermissions(permissionService.getPermissionsByRoleId(role.getId())));
+        if (roles.isEmpty()) {
+            return roles;
+        }
+        Map<Integer, List<Permission>> permissionsByRole = permissionService.getPermissionsByRoleIds(
+                roles.stream().map(Role::getId).collect(Collectors.toList()));
+        roles.forEach(role -> role.setPermissions(
+                permissionsByRole.getOrDefault(role.getId(), Collections.emptyList())));
         return roles;
     }
 

@@ -15,6 +15,11 @@ public interface RolePermissionRepository extends JpaRepository<RolePermission, 
 
     List<RolePermission> findByRoleId(Integer roleId);
 
+    /**
+     * Batch lookup used when a page of roles needs their permissions in one query.
+     */
+    List<RolePermission> findByRoleIdIn(Collection<Integer> roleIds);
+
     List<RolePermission> findByPermissionId(Integer permissionId);
 
     /**

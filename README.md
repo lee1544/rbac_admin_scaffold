@@ -253,6 +253,7 @@ spring.profiles.active=${SPRING_PROFILES_ACTIVE:dev}
 | `SPRING_PROFILES_ACTIVE` | 激活的 profile | `dev` |
 | `JWT_SECRET` | JWT 签名密钥，生产必须替换 | 内置开发密钥 |
 | `JWT_EXPIRATION` | Token 有效期（秒） | `604800`（7 天） |
+| `SESSION_CACHE_SECONDS` | JWT 鉴权账号快照缓存时间（秒），越小吊销越及时 | `30` |
 | `DEV_BYPASS_TOKEN` | 开发免登录令牌，空值表示关闭 | 空 |
 | `CORS_ALLOWED_ORIGINS` | 允许的跨域来源，逗号分隔 | `*` |
 | `DB_URL` | JDBC 连接串 | dev 有默认值，prod 必填 |
@@ -331,15 +332,16 @@ spring.flyway.validate-on-migrate=true
 ### 5.4 权限校验流程
 
 1. 客户端在 `Authorization: Bearer <token>` 中携带 JWT。
-2. `JwtAuthenticationFilter` 解析并校验 token，同时校验：
+2. `JwtAuthenticationFilter` 只解析一次 token，从同一份 claims 中取出 `sub`、`userId`、`orgId`、`tokenVersion`，同时校验：
    - 用户仍然存在；
    - 用户状态为启用；
    - 用户所属组织状态为启用；
    - token 中的 `tokenVersion` 与用户当前版本一致。修改密码、重置密码、启用/禁用账号都会递增版本，从而吊销旧 Token。
-3. 权限编码从 `UserPermissionCache`（Guava 本地缓存）读取；缓存未命中时查库并回填。
-4. Controller 方法上的 `@RequirePermission("xxx")` 由 `PermissionAspect` 拦截校验。
-5. 只有启用的角色和启用的权限才参与鉴权；禁用角色不会继续授予权限。
-6. 角色授权变更、用户角色变更、删除用户、权限编码或状态变更、角色启停等操作会发布事件，清理相关用户权限缓存。
+3. 用户/组织快照从 `UserSessionCache` 读取（默认 30 秒，`SESSION_CACHE_SECONDS` 可调，设为 `0` 关闭）。本实例在事务提交后立即清理相关缓存；其他实例最迟在 TTL 到期后拒绝旧 Token。
+4. 权限编码从 `UserPermissionCache`（Guava 本地缓存）读取；缓存未命中时查库并回填。
+5. Controller 方法上的 `@RequirePermission("xxx")` 由 `PermissionAspect` 拦截校验。
+6. 只有启用的角色和启用的权限才参与鉴权；禁用角色不会继续授予权限。
+7. 角色授权变更、用户角色变更、删除用户、权限编码或状态变更、角色启停等操作会发布事件，清理相关用户权限缓存。
 
 ### 5.5 组织数据隔离
 
@@ -542,8 +544,15 @@ public ApiResponse<Product> create(@Valid @RequestBody CreateProductRequest requ
 脚手架默认使用 Guava 本地缓存，适合单机或开发环境。多实例部署时建议替换：
 
 - `UserPermissionCache` → Redis；
+- `UserSessionCache` → Redis（或关闭缓存，改为每请求查库）；
 - `JwtTokenBlacklist` → Redis；
 - 权限变更事件 → Redis Pub/Sub 或消息队列，保证多实例缓存一致。
+
+### 7.5 列表查询性能
+
+- 用户列表按页批量加载组织与角色（固定 4 条查询/页），不再逐行查询组织和角色；
+- 角色列表一次性加载整页角色的权限关联（2 条查询），不再逐角色查询；
+- JWT 每个请求只解析一次 claims，避免重复验签；账号/组织状态走 `UserSessionCache`。
 
 ---
 
@@ -559,7 +568,7 @@ public ApiResponse<Product> create(@Valid @RequestBody CreateProductRequest requ
 6. **管理数据库账号**：生产环境使用最小权限数据库账号，并通过环境变量提供连接信息。
 7. **管理表结构**：生产环境通过 Flyway 新增 `V2__xxx.sql` 等迁移脚本升级表结构，不要修改已执行过的脚本。
 8. **补充审计与限流**：登录失败次数限制、操作审计日志、接口限流等需按实际业务补充。
-9. **Token 吊销**：修改/重置密码及账号启停会通过 `token_version` 吊销旧 Token，且在多实例下同样有效；登出黑名单仍保存在进程内存，多实例场景请替换为 Redis。
+9. **Token 吊销**：修改/重置密码及账号启停会通过 `token_version` 吊销旧 Token；本实例立即生效，其他实例最迟在 `SESSION_CACHE_SECONDS`（默认 30 秒）后生效，安全要求更高时可调小或关闭该缓存。登出黑名单仍保存在进程内存，多实例场景请替换为 Redis。
 10. **权限缓存一致性**：跨实例部署时，角色权限变更需要广播失效事件。
 
 ---
@@ -579,7 +588,8 @@ mvn test
 - 分页响应元数据计算；
 - 修改密码后旧 Token 失效，首次登录改密接口仅对 `must_change_password` 账号开放；
 - 系统保留角色编码禁止通过接口创建；
-- 角色禁用后其权限立即失效。
+- 角色禁用后其权限立即失效；
+- 用户列表返回组织名与角色名，角色列表返回权限，结构不受批量查询改造影响。
 
 ---
 

@@ -2,9 +2,11 @@ package com.example.rbac.module.user.service;
 
 import com.example.rbac.common.constant.SystemConstants;
 import com.example.rbac.common.event.UserPermissionsChangedEvent;
+import com.example.rbac.common.event.UserSecurityStateChangedEvent;
 import com.example.rbac.common.exception.BusinessException;
 import com.example.rbac.common.exception.ForbiddenException;
 import com.example.rbac.common.exception.NotFoundException;
+import com.example.rbac.module.organization.entity.Organization;
 import com.example.rbac.module.organization.repository.OrganizationRepository;
 import com.example.rbac.module.permission.service.PermissionService;
 import com.example.rbac.module.role.entity.Role;
@@ -28,6 +30,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -118,14 +121,14 @@ public class UserService {
 
     public Page<User> getUsers(Integer orgId, String realName, Integer status, Pageable pageable) {
         Page<User> page = userRepository.search(orgId, realName, status, pageable);
-        page.forEach(this::fillTransientFields);
+        fillTransientFields(page.getContent());
         return page;
     }
 
     public User getUserById(Integer userId, Integer currentUserId, Integer currentOrgId) {
         User user = findUser(userId);
         checkOrgAccess(user, currentUserId, currentOrgId);
-        fillTransientFields(user);
+        fillTransientFields(Collections.singletonList(user));
         return user;
     }
 
@@ -169,7 +172,7 @@ public class UserService {
         }
         user.setPassword(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
-        incrementTokenVersion(user);
+        revokeTokens(user);
         return userRepository.save(user);
     }
 
@@ -181,7 +184,7 @@ public class UserService {
         }
         user.setPassword(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
-        incrementTokenVersion(user);
+        revokeTokens(user);
         return userRepository.save(user);
     }
 
@@ -191,7 +194,7 @@ public class UserService {
         checkOrgAccess(user, currentUserId, currentOrgId);
         user.setPassword(passwordEncoder.encode(SystemConstants.DEFAULT_SYSTEM_PASSWORD));
         user.setMustChangePassword(true);
-        incrementTokenVersion(user);
+        revokeTokens(user);
         userRepository.save(user);
         eventPublisher.publishEvent(new UserPermissionsChangedEvent(userId));
         return user;
@@ -210,6 +213,7 @@ public class UserService {
         userRoleRepository.deleteByUserId(userId);
         userRepository.delete(user);
         eventPublisher.publishEvent(new UserPermissionsChangedEvent(userId));
+        eventPublisher.publishEvent(new UserSecurityStateChangedEvent(userId));
     }
 
     @Transactional
@@ -331,8 +335,13 @@ public class UserService {
                 .orElseThrow(() -> new NotFoundException("用户不存在"));
     }
 
-    private void incrementTokenVersion(User user) {
+    /**
+     * Bumps the token version and evicts the cached account snapshot of this
+     * instance. Other instances pick the change up when their short TTL expires.
+     */
+    private void revokeTokens(User user) {
         user.setTokenVersion(user.getTokenVersion() + 1);
+        eventPublisher.publishEvent(new UserSecurityStateChangedEvent(user.getId()));
     }
 
     /**
@@ -341,7 +350,7 @@ public class UserService {
     private void applyStatus(User user, Integer status) {
         if (!Objects.equals(user.getStatus(), status)) {
             user.setStatus(status);
-            incrementTokenVersion(user);
+            revokeTokens(user);
         }
     }
 
@@ -368,26 +377,49 @@ public class UserService {
         }
     }
 
-    private String getOrgName(Integer orgId) {
-        return organizationRepository.findById(orgId)
-                .map(organization -> organization.getOrgName())
-                .orElse("未知组织");
-    }
-
     /**
-     * Populates display-only fields used by the admin console tables.
+     * Populates display-only fields used by the admin console tables. Organizations,
+     * role relations and role names are resolved with batch queries so rendering a
+     * page of users costs a fixed number of queries instead of three per row.
      */
-    private void fillTransientFields(User user) {
-        user.setOrgName(getOrgName(user.getOrgId()));
-        List<Integer> roleIds = userRoleRepository.findRoleIdsByUserId(user.getId());
-        user.setRoleIds(roleIds);
-        if (roleIds.isEmpty()) {
-            user.setRoleNames(Collections.emptyList());
+    private void fillTransientFields(List<User> users) {
+        if (users == null || users.isEmpty()) {
             return;
         }
-        user.setRoleNames(roleRepository.findAllById(roleIds).stream()
-                .map(Role::getRoleName)
-                .collect(Collectors.toList()));
+        Set<Integer> orgIds = users.stream()
+                .map(User::getOrgId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Integer, String> orgNames = orgIds.isEmpty()
+                ? Collections.emptyMap()
+                : organizationRepository.findAllById(orgIds).stream()
+                        .collect(Collectors.toMap(Organization::getId, Organization::getOrgName));
+
+        List<Integer> userIds = users.stream()
+                .map(User::getId)
+                .collect(Collectors.toList());
+        List<UserRole> userRoles = userRoleRepository.findByUserIdIn(userIds);
+        Map<Integer, List<Integer>> roleIdsByUser = userRoles.stream()
+                .collect(Collectors.groupingBy(UserRole::getUserId,
+                        Collectors.mapping(UserRole::getRoleId, Collectors.toList())));
+
+        Set<Integer> roleIds = userRoles.stream()
+                .map(UserRole::getRoleId)
+                .collect(Collectors.toSet());
+        Map<Integer, String> roleNamesById = roleIds.isEmpty()
+                ? Collections.emptyMap()
+                : roleRepository.findAllById(roleIds).stream()
+                        .collect(Collectors.toMap(Role::getId, Role::getRoleName));
+
+        for (User user : users) {
+            user.setOrgName(orgNames.getOrDefault(user.getOrgId(), "未知组织"));
+            List<Integer> assignedRoleIds = roleIdsByUser.getOrDefault(user.getId(), Collections.emptyList());
+            user.setRoleIds(assignedRoleIds);
+            user.setRoleNames(assignedRoleIds.stream()
+                    .map(roleNamesById::get)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList()));
+        }
     }
 
     private void validateStatus(Integer status) {
