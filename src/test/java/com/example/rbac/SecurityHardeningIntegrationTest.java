@@ -11,14 +11,18 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -120,6 +124,70 @@ class SecurityHardeningIntegrationTest {
         mockMvc.perform(get("/api/auth/userinfo").header("Authorization", bearer(userToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.permissions", not(hasItem("org:view"))));
+    }
+
+    @Test
+    void failedRoleAssignmentKeepsPreviousRoles() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String username = unique("keeprole");
+        int userId = createUser(adminToken, username, "initial123", null);
+        String extraRoleCode = unique("EXTRA");
+        int extraRoleId = createRole(adminToken, extraRoleCode, "附加角色");
+
+        // The first role is valid, the second does not exist. Validation must run
+        // before the existing assignments are deleted.
+        mockMvc.perform(post("/api/users/" + userId + "/roles")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roleIds\":[" + extraRoleId + ",999999]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(404));
+
+        List<String> roleCodes = getRoleCodes(adminToken, userId);
+        assertTrue(roleCodes.stream().anyMatch(code -> code.startsWith("ORG_USER_")),
+                "the previous default role should still be assigned");
+        assertFalse(roleCodes.contains(extraRoleCode),
+                "a partially inserted role must be rolled back");
+    }
+
+    @Test
+    void failedPermissionAssignmentKeepsPreviousPermissions() throws Exception {
+        String adminToken = login("admin", "admin123");
+        int roleId = createRole(adminToken, unique("PERMROLE"), "权限测试角色");
+        int permissionId = permissionRepository.findByPermissionCode("org:view").get().getId();
+
+        mockMvc.perform(post("/api/roles/" + roleId + "/permissions")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"permissionIds\":[" + permissionId + "]}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/roles/" + roleId + "/permissions")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"permissionIds\":[" + permissionId + ",999999]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
+
+        MvcResult result = mockMvc.perform(get("/api/roles/" + roleId + "/permissions")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode permissions = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        List<String> codes = new ArrayList<>();
+        permissions.forEach(node -> codes.add(node.path("permissionCode").asText()));
+        assertTrue(codes.contains("org:view"), "the previous permission should still be assigned");
+    }
+
+    private List<String> getRoleCodes(String adminToken, int userId) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/users/" + userId + "/roles")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode roles = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        List<String> codes = new ArrayList<>();
+        roles.forEach(node -> codes.add(node.path("roleCode").asText()));
+        return codes;
     }
 
     private String login(String username, String password) throws Exception {

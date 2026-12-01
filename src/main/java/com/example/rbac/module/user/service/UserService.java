@@ -85,6 +85,10 @@ public class UserService {
             throw new BusinessException("用户名已存在");
         }
 
+        // Resolve and validate roles before inserting anything, so invalid input
+        // never leaves a half-created account or a partially assigned role set.
+        List<Role> roles = resolveRolesForNewUser(orgId, roleIds);
+
         User user = new User();
         user.setUsername(normalizedUsername);
         user.setPassword(passwordEncoder.encode(rawPassword));
@@ -94,7 +98,7 @@ public class UserService {
         user.setMustChangePassword(true);
         userRepository.save(user);
 
-        createUserRoles(user.getId(), orgId, resolveRoleIds(orgId, roleIds));
+        saveUserRoles(user.getId(), roles);
         return user;
     }
 
@@ -221,9 +225,12 @@ public class UserService {
             throw new ForbiddenException("无权修改超级管理员的角色");
         }
         checkRoleGrantScope(roleIds, currentUserId);
+        // Validate every requested role before deleting the current assignments.
+        // A failing request must never leave the user with a partial role set.
+        List<Role> roles = validateAssignableRoles(user.getOrgId(), roleIds);
 
         userRoleRepository.deleteByUserId(userId);
-        createUserRoles(userId, user.getOrgId(), roleIds);
+        saveUserRoles(userId, roles);
         eventPublisher.publishEvent(new UserPermissionsChangedEvent(userId));
     }
 
@@ -237,35 +244,52 @@ public class UserService {
         return roleRepository.findAllById(roleIds);
     }
 
-    private List<Integer> resolveRoleIds(Integer orgId, List<Integer> roleIds) {
+    private List<Role> resolveRolesForNewUser(Integer orgId, List<Integer> roleIds) {
         if (roleIds != null && !roleIds.isEmpty()) {
-            return roleIds.stream()
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .collect(Collectors.toList());
+            return validateAssignableRoles(orgId, roleIds);
         }
         return roleRepository
                 .findByRoleCodeAndOrgId(SystemConstants.ORG_USER_ROLE_CODE_PREFIX + orgId, orgId)
-                .map(role -> Collections.singletonList(role.getId()))
+                .map(Collections::singletonList)
                 .orElse(Collections.emptyList());
     }
 
-    private void createUserRoles(Integer userId, Integer orgId, List<Integer> roleIds) {
+    /**
+     * Loads and validates all requested roles in one query. Validation happens
+     * before any delete/insert so callers can safely replace an existing role set.
+     */
+    private List<Role> validateAssignableRoles(Integer orgId, List<Integer> roleIds) {
         if (roleIds == null || roleIds.isEmpty()) {
-            return;
+            return Collections.emptyList();
         }
-        for (Integer roleId : roleIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList())) {
-            Role role = roleRepository.findById(roleId)
-                    .orElseThrow(() -> new NotFoundException("角色不存在: " + roleId));
+        List<Integer> distinctIds = roleIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        List<Role> roles = roleRepository.findAllById(distinctIds);
+        if (roles.size() != distinctIds.size()) {
+            Set<Integer> foundIds = roles.stream().map(Role::getId).collect(Collectors.toSet());
+            List<Integer> missingIds = distinctIds.stream()
+                    .filter(id -> !foundIds.contains(id))
+                    .collect(Collectors.toList());
+            throw new NotFoundException("角色不存在: " + missingIds);
+        }
+        for (Role role : roles) {
             if (!orgId.equals(role.getOrgId())) {
                 throw new BusinessException("角色不属于该用户所在组织: " + role.getRoleName());
             }
             if (!Integer.valueOf(SystemConstants.STATUS_ENABLED).equals(role.getStatus())) {
                 throw new BusinessException("角色已禁用，不能分配: " + role.getRoleName());
             }
+        }
+        return roles;
+    }
+
+    private void saveUserRoles(Integer userId, List<Role> roles) {
+        for (Role role : roles) {
             UserRole userRole = new UserRole();
             userRole.setUserId(userId);
-            userRole.setRoleId(roleId);
+            userRole.setRoleId(role.getId());
             userRoleRepository.save(userRole);
         }
     }

@@ -141,13 +141,24 @@ public class PermissionService {
 
     @Transactional
     public void assignPermissionsToRole(Integer roleId, List<Integer> permissionIds) {
-        rolePermissionRepository.deleteByRoleId(roleId);
-        if (permissionIds != null && !permissionIds.isEmpty()) {
-            List<Integer> distinctIds = permissionIds.stream().distinct().collect(Collectors.toList());
-            List<Permission> permissions = permissionRepository.findAllById(distinctIds);
+        // Resolve all permissions first. Deleting the old relations before this
+        // validation would make an invalid request depend on transaction rollback.
+        List<Permission> permissions;
+        if (permissionIds == null || permissionIds.isEmpty()) {
+            permissions = Collections.emptyList();
+        } else {
+            List<Integer> distinctIds = permissionIds.stream()
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .collect(Collectors.toList());
+            permissions = permissionRepository.findAllById(distinctIds);
             if (permissions.size() != distinctIds.size()) {
                 throw new BusinessException("存在无效的权限ID");
             }
+        }
+
+        rolePermissionRepository.deleteByRoleId(roleId);
+        if (!permissions.isEmpty()) {
             List<RolePermission> relations = permissions.stream()
                     .map(permission -> {
                         RolePermission relation = new RolePermission();
@@ -163,11 +174,13 @@ public class PermissionService {
 
     @Transactional
     public void assignPermissionsByCodesToRole(Integer roleId, String[] permissionCodes) {
-        rolePermissionRepository.deleteByRoleId(roleId);
-        if (permissionCodes != null && permissionCodes.length > 0) {
+        List<RolePermission> relations;
+        if (permissionCodes == null || permissionCodes.length == 0) {
+            relations = Collections.emptyList();
+        } else {
             HashSet<String> codes = new HashSet<>();
             Collections.addAll(codes, permissionCodes);
-            List<RolePermission> relations = codes.stream()
+            relations = codes.stream()
                     .map(code -> permissionRepository.findByPermissionCode(code)
                             .orElseThrow(() -> new BusinessException("权限不存在: " + code)))
                     .map(permission -> {
@@ -177,6 +190,10 @@ public class PermissionService {
                         return relation;
                     })
                     .collect(Collectors.toList());
+        }
+
+        rolePermissionRepository.deleteByRoleId(roleId);
+        if (!relations.isEmpty()) {
             rolePermissionRepository.saveAll(relations);
         }
         eventPublisher.publishEvent(new RolePermissionsChangedEvent(roleId));
