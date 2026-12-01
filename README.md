@@ -63,7 +63,7 @@ rbac_admin_scaffold
     │           ├── users.html
     │           ├── roles.html
     │           ├── permissions.html
-    │           └── assets             # admin.css / common.js / page.js / 页面脚本
+    │           └── assets             # admin.css / common.js / layout.js / page.js / 页面脚本
     └── test
         ├── java/com/example/rbac
         │   ├── AuthIntegrationTest.java
@@ -206,6 +206,7 @@ http://localhost:8080/admin
 
 - 页面位于 `src/main/resources/static/admin`，由 Spring Boot 直接作为静态资源提供；
 - 页面通过 REST API 与 JWT 交互，所有 `/api/**` 仍然需要登录与对应权限；
+- 页面外壳（侧边栏、顶栏、修改密码入口、无权限提示）由 `assets/layout.js` 统一渲染，各页面 HTML 只保留内容区，并通过 `<body>` 上的 `data-title`、`data-eyebrow`、`data-note-*`、`data-permission` 声明自身信息；
 - `/admin/**` 静态页面本身放行，未登录访问业务页面会被前端跳转到登录页；
 - 菜单与操作按钮根据当前账号权限动态显示（`data-any-permission`）；
 - 登录后可在任意页面顶部“修改密码”，需校验当前密码；修改成功后会吊销旧 Token 并跳转登录页，需使用新密码重新登录；首次登录提醒中也可直接打开修改窗口；
