@@ -208,7 +208,7 @@ http://localhost:8080/admin
 - 页面通过 REST API 与 JWT 交互，所有 `/api/**` 仍然需要登录与对应权限；
 - `/admin/**` 静态页面本身放行，未登录访问业务页面会被前端跳转到登录页；
 - 菜单与操作按钮根据当前账号权限动态显示（`data-any-permission`）；
-- 登录后可在任意页面顶部“修改密码”，需校验当前密码；首次登录提醒中也可直接打开修改窗口；
+- 登录后可在任意页面顶部“修改密码”，需校验当前密码；修改成功后会吊销旧 Token 并跳转登录页，需使用新密码重新登录；首次登录提醒中也可直接打开修改窗口；
 - 超级管理员可在用户/角色页按组织筛选，并可在选中组织下创建用户/角色；
 - 前端 JS 命名空间为 `window.RBAC`，localStorage key 使用 `rbac.admin.*`，便于与宿主项目区分；
 - `assets/common.js` 会自动解包后端统一的 `ApiResponse`，页面代码直接使用 `data`。
@@ -276,9 +276,11 @@ spring.flyway.validate-on-migrate=true
 ```
 
 - 迁移脚本位置：`src/main/resources/db/migration`
-- 当前版本：`V1__init.sql`，负责创建 6 张核心表及索引
+- 当前版本：
+  - `V1__init.sql`：创建 6 张核心表及索引；
+  - `V2__password_security.sql`：为 `t_user` 增加 `must_change_password`、`token_version`
 - 执行记录：`flyway_schema_history`
-- 新增变更：添加 `V2__xxx.sql`，启动时自动执行
+- 新增变更：添加 `V3__xxx.sql`，启动时自动执行
 - 已执行过的迁移脚本不要修改，否则校验会失败
 
 > 测试环境使用 `src/test/resources/application.properties`，启用测试专用 H2 并关闭 Flyway，不依赖本机 MySQL。
@@ -309,8 +311,11 @@ spring.flyway.validate-on-migrate=true
 | `ORG_USER_{orgId}` | 单个组织 | 组织普通用户，默认只有 `org:view` |
 
 - 创建组织时，会自动创建该组织的 `ORG_ADMIN_{orgId}` 与 `ORG_USER_{orgId}` 两个系统角色，并创建组织管理员账号。
-- `SUPER_ADMIN`、`ORG_ADMIN_*`、`ORG_USER_*` 为系统角色，接口层禁止删除。
+- `SUPER_ADMIN`、`ORG_ADMIN_*`、`ORG_USER_*` 为系统角色，接口层禁止创建、删除或改名冒用。
+- 只有全局 `SUPER_ADMIN`（`org_id = null` 且启用）才拥有跨组织权限；组织内角色即使编码相同也不会被识别为超级管理员。
 - 用户只能被分配其所属组织下的角色。
+- 非超级管理员只能授予自己已持有的权限，也只能分配权限范围不超过自己的角色，防止组织管理员自我提权。
+- 禁用角色不再授予任何权限；禁用状态变化会清理该角色下所有用户的权限缓存。
 
 ### 5.3 权限编码
 
@@ -329,10 +334,12 @@ spring.flyway.validate-on-migrate=true
 2. `JwtAuthenticationFilter` 解析并校验 token，同时校验：
    - 用户仍然存在；
    - 用户状态为启用；
-   - 用户所属组织状态为启用。
+   - 用户所属组织状态为启用；
+   - token 中的 `tokenVersion` 与用户当前版本一致。修改密码、重置密码、启用/禁用账号都会递增版本，从而吊销旧 Token。
 3. 权限编码从 `UserPermissionCache`（Guava 本地缓存）读取；缓存未命中时查库并回填。
 4. Controller 方法上的 `@RequirePermission("xxx")` 由 `PermissionAspect` 拦截校验。
-5. 角色授权变更、用户角色变更、删除用户、权限编码或状态变更等操作会发布事件，清理相关用户权限缓存。
+5. 只有启用的角色和启用的权限才参与鉴权；禁用角色不会继续授予权限。
+6. 角色授权变更、用户角色变更、删除用户、权限编码或状态变更、角色启停等操作会发布事件，清理相关用户权限缓存。
 
 ### 5.5 组织数据隔离
 
@@ -552,7 +559,7 @@ public ApiResponse<Product> create(@Valid @RequestBody CreateProductRequest requ
 6. **管理数据库账号**：生产环境使用最小权限数据库账号，并通过环境变量提供连接信息。
 7. **管理表结构**：生产环境通过 Flyway 新增 `V2__xxx.sql` 等迁移脚本升级表结构，不要修改已执行过的脚本。
 8. **补充审计与限流**：登录失败次数限制、操作审计日志、接口限流等需按实际业务补充。
-9. **Token 吊销**：当前登出黑名单保存在进程内存，重启后失效；多实例场景请替换为集中式存储。
+9. **Token 吊销**：修改/重置密码及账号启停会通过 `token_version` 吊销旧 Token，且在多实例下同样有效；登出黑名单仍保存在进程内存，多实例场景请替换为 Redis。
 10. **权限缓存一致性**：跨实例部署时，角色权限变更需要广播失效事件。
 
 ---
@@ -569,7 +576,10 @@ mvn test
 - 默认账号登录并获取用户信息；
 - 匿名访问受保护接口返回 401；
 - JWT 生成、解析与篡改拒绝；
-- 分页响应元数据计算。
+- 分页响应元数据计算；
+- 修改密码后旧 Token 失效，首次登录改密接口仅对 `must_change_password` 账号开放；
+- 系统保留角色编码禁止通过接口创建；
+- 角色禁用后其权限立即失效。
 
 ---
 

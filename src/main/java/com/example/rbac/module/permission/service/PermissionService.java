@@ -119,11 +119,21 @@ public class PermissionService {
         return permissionRepository.findByRoleIds(Collections.singletonList(roleId));
     }
 
+    public List<Permission> getPermissionsByIds(Collection<Integer> permissionIds) {
+        if (permissionIds == null || permissionIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return permissionRepository.findAllById(permissionIds);
+    }
+
+    /**
+     * Effective permission codes: disabled roles or disabled permissions never grant access.
+     */
     public List<String> getPermissionCodesByRoleIds(Collection<Integer> roleIds) {
         if (roleIds == null || roleIds.isEmpty()) {
             return Collections.emptyList();
         }
-        return permissionRepository.findByRoleIds(roleIds).stream()
+        return permissionRepository.findActiveByRoleIds(roleIds).stream()
                 .map(Permission::getPermissionCode)
                 .distinct()
                 .collect(Collectors.toList());

@@ -43,7 +43,7 @@ public class UserController {
     public ApiResponse<User> createUser(@Valid @RequestBody CreateUserRequest request) {
         Integer targetOrgId = userService.resolveTargetOrgId(
                 UserContext.getCurrentUserId(), UserContext.getCurrentOrgId(), request.getOrgId());
-        return ApiResponse.success(userService.createUser(targetOrgId, request));
+        return ApiResponse.success(userService.createUser(targetOrgId, request, UserContext.getCurrentUserId()));
     }
 
     @RequirePermission("user:view")

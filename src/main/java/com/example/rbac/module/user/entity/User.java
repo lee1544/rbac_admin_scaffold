@@ -44,6 +44,19 @@ public class User extends BaseEntity {
     @Column(name = "last_login_time")
     private LocalDateTime lastLoginTime;
 
+    /**
+     * True while the account still uses an initial or administrator-reset password.
+     * Only such accounts may use the first-login password endpoint without the old password.
+     */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
+
+    /**
+     * Embedded in issued JWTs. Incrementing it invalidates all previous tokens.
+     */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
     @Transient
     private String orgName;
 

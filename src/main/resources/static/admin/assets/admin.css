@@ -397,6 +397,12 @@ textarea:disabled {
   color: #93370d;
 }
 
+.alert-success {
+  background: var(--green-soft);
+  border-color: #a6f4c5;
+  color: var(--green);
+}
+
 .alert-action {
   display: flex;
   align-items: center;

@@ -20,10 +20,11 @@ public class JwtTokenProvider {
     @Value("${jwt.expiration:604800}")
     private Long expiration;
 
-    public String generateToken(String username, Integer userId, Integer orgId) {
+    public String generateToken(String username, Integer userId, Integer orgId, int tokenVersion) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", userId);
         claims.put("orgId", orgId);
+        claims.put("tokenVersion", tokenVersion);
         Date now = new Date();
         Date expiresAt = new Date(now.getTime() + expiration * 1000);
         return Jwts.builder()
@@ -45,6 +46,10 @@ public class JwtTokenProvider {
 
     public Integer getOrgId(String token) {
         return numberClaim(token, "orgId");
+    }
+
+    public Integer getTokenVersion(String token) {
+        return numberClaim(token, "tokenVersion");
     }
 
     public boolean validateToken(String token) {

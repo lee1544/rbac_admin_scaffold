@@ -22,6 +22,8 @@
     var reason = new URLSearchParams(window.location.search).get('reason');
     if (reason === 'expired') {
       showAlert('登录状态已失效，请重新登录。', 'warning');
+    } else if (reason === 'password-changed') {
+      showAlert('密码已修改，请使用新密码重新登录。', 'success');
     }
 
     restoreSession();

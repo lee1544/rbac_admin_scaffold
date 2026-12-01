@@ -63,25 +63,25 @@ public class AuthService {
             throw new UnauthorizedException("用户名或密码错误");
         }
 
-        boolean firstLogin = user.getLastLoginTime() == null;
         user.setLastLoginTime(LocalDateTime.now());
         userRepository.save(user);
 
-        String token = jwtTokenProvider.generateToken(user.getUsername(), user.getId(), user.getOrgId());
+        String token = jwtTokenProvider.generateToken(
+                user.getUsername(), user.getId(), user.getOrgId(), user.getTokenVersion());
         return new LoginResponse(
                 token,
                 "Bearer",
                 jwtTokenProvider.getExpirationSeconds(),
-                buildUserInfo(user, firstLogin));
+                buildUserInfo(user));
     }
 
     public UserInfo getUserInfo(Integer userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("用户不存在"));
-        return buildUserInfo(user, user.getLastLoginTime() == null);
+        return buildUserInfo(user);
     }
 
-    private UserInfo buildUserInfo(User user, boolean firstLogin) {
+    private UserInfo buildUserInfo(User user) {
         List<Integer> roleIds = userRoleService.getRoleIdsByUserId(user.getId());
 
         UserInfo userInfo = new UserInfo();
@@ -92,7 +92,9 @@ public class AuthService {
         userInfo.setOrgName(organizationService.getOrgNameById(user.getOrgId()));
         userInfo.setRoles(userRoleService.getRoleCodesByUserId(user.getId()));
         userInfo.setPermissions(permissionService.getPermissionCodesByRoleIds(roleIds));
-        userInfo.setFirstLogin(firstLogin);
+        // Kept under the original field name for API compatibility. It now means
+        // "must change an initial/reset password".
+        userInfo.setFirstLogin(user.isMustChangePassword());
         userInfo.setCreateTime(user.getCreateTime());
         return userInfo;
     }

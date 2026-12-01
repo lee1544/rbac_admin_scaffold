@@ -1,6 +1,7 @@
 package com.example.rbac.module.role.service;
 
 import com.example.rbac.common.constant.SystemConstants;
+import com.example.rbac.common.event.RolePermissionsChangedEvent;
 import com.example.rbac.common.exception.BusinessException;
 import com.example.rbac.common.exception.ForbiddenException;
 import com.example.rbac.common.exception.NotFoundException;
@@ -11,12 +12,16 @@ import com.example.rbac.module.role.dto.UpdateRoleRequest;
 import com.example.rbac.module.role.entity.Role;
 import com.example.rbac.module.role.repository.RoleRepository;
 import com.example.rbac.module.role.repository.UserRoleRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class RoleService {
@@ -25,15 +30,18 @@ public class RoleService {
     private final UserRoleRepository userRoleRepository;
     private final PermissionService permissionService;
     private final UserRoleService userRoleService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public RoleService(RoleRepository roleRepository,
                        UserRoleRepository userRoleRepository,
                        PermissionService permissionService,
-                       UserRoleService userRoleService) {
+                       UserRoleService userRoleService,
+                       ApplicationEventPublisher eventPublisher) {
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
         this.permissionService = permissionService;
         this.userRoleService = userRoleService;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -65,6 +73,7 @@ public class RoleService {
     @Transactional
     public Role createRole(Integer orgId, CreateRoleRequest request) {
         String roleCode = request.getRoleCode().trim();
+        checkRoleCodeNotReserved(roleCode);
         if (roleRepository.existsByRoleCodeAndOrgId(roleCode, orgId)) {
             throw new BusinessException("角色编码已存在");
         }
@@ -109,12 +118,22 @@ public class RoleService {
                            Integer currentOrgId) {
         Role role = findRole(id);
         checkRoleAccess(role, currentUserId, currentOrgId);
+        Integer previousStatus = role.getStatus();
+        if (SystemConstants.SUPER_ADMIN_ROLE_CODE.equals(role.getRoleCode())
+                && Integer.valueOf(SystemConstants.STATUS_DISABLED).equals(request.getStatus())) {
+            throw new BusinessException("超级管理员角色不能禁用");
+        }
         role.setRoleName(request.getRoleName().trim());
         role.setDescription(request.getDescription());
         if (request.getStatus() != null) {
             role.setStatus(request.getStatus());
         }
-        return roleRepository.save(role);
+        Role saved = roleRepository.save(role);
+        if (!Objects.equals(previousStatus, saved.getStatus())) {
+            // Disabling/enabling a role changes the effective permissions of every member.
+            eventPublisher.publishEvent(new RolePermissionsChangedEvent(id));
+        }
+        return saved;
     }
 
     @Transactional
@@ -145,7 +164,41 @@ public class RoleService {
                                         Integer currentOrgId) {
         Role role = findRole(roleId);
         checkRoleAccess(role, currentUserId, currentOrgId);
+        checkPermissionGrantScope(permissionIds, currentUserId);
         permissionService.assignPermissionsToRole(roleId, permissionIds);
+    }
+
+    /**
+     * System role codes are provisioned by the application only. Allowing them through
+     * the API would let an organization administrator forge e.g. a local SUPER_ADMIN role.
+     */
+    private void checkRoleCodeNotReserved(String roleCode) {
+        if (SystemConstants.SUPER_ADMIN_ROLE_CODE.equals(roleCode)
+                || roleCode.startsWith(SystemConstants.ORG_ADMIN_ROLE_CODE_PREFIX)
+                || roleCode.startsWith(SystemConstants.ORG_USER_ROLE_CODE_PREFIX)) {
+            throw new BusinessException("角色编码为系统保留，不能使用: " + roleCode);
+        }
+    }
+
+    /**
+     * Non-super administrators may only grant permissions they already hold.
+     * This prevents an organization administrator from creating a privileged
+     * role and assigning it to themselves.
+     */
+    private void checkPermissionGrantScope(List<Integer> permissionIds, Integer currentUserId) {
+        if (userRoleService.isSuperAdmin(currentUserId)) {
+            return;
+        }
+        Set<String> owned = new HashSet<>(permissionService.getPermissionCodesByRoleIds(
+                userRoleService.getRoleIdsByUserId(currentUserId)));
+        List<String> unauthorized = permissionService.getPermissionsByIds(permissionIds).stream()
+                .map(Permission::getPermissionCode)
+                .filter(code -> !owned.contains(code))
+                .distinct()
+                .collect(Collectors.toList());
+        if (!unauthorized.isEmpty()) {
+            throw new ForbiddenException("无权授予未持有的权限: " + String.join(", ", unauthorized));
+        }
     }
 
     public List<Permission> getRolePermissions(Integer roleId,

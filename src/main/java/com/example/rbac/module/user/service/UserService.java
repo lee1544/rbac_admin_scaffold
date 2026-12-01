@@ -6,6 +6,7 @@ import com.example.rbac.common.exception.BusinessException;
 import com.example.rbac.common.exception.ForbiddenException;
 import com.example.rbac.common.exception.NotFoundException;
 import com.example.rbac.module.organization.repository.OrganizationRepository;
+import com.example.rbac.module.permission.service.PermissionService;
 import com.example.rbac.module.role.entity.Role;
 import com.example.rbac.module.role.entity.UserRole;
 import com.example.rbac.module.role.repository.RoleRepository;
@@ -24,8 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -36,6 +39,7 @@ public class UserService {
     private final RoleRepository roleRepository;
     private final UserRoleRepository userRoleRepository;
     private final UserRoleService userRoleService;
+    private final PermissionService permissionService;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -44,6 +48,7 @@ public class UserService {
                        RoleRepository roleRepository,
                        UserRoleRepository userRoleRepository,
                        UserRoleService userRoleService,
+                       PermissionService permissionService,
                        PasswordEncoder passwordEncoder,
                        ApplicationEventPublisher eventPublisher) {
         this.userRepository = userRepository;
@@ -51,12 +56,14 @@ public class UserService {
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
         this.userRoleService = userRoleService;
+        this.permissionService = permissionService;
         this.passwordEncoder = passwordEncoder;
         this.eventPublisher = eventPublisher;
     }
 
     @Transactional
-    public User createUser(Integer orgId, CreateUserRequest request) {
+    public User createUser(Integer orgId, CreateUserRequest request, Integer currentUserId) {
+        checkRoleGrantScope(request.getRoleIds(), currentUserId);
         return createUser(orgId, request.getUsername(), request.getPassword(),
                 request.getRealName(), request.getRoleIds());
     }
@@ -84,6 +91,7 @@ public class UserService {
         user.setRealName(realName);
         user.setOrgId(orgId);
         user.setStatus(SystemConstants.STATUS_ENABLED);
+        user.setMustChangePassword(true);
         userRepository.save(user);
 
         createUserRoles(user.getId(), orgId, resolveRoleIds(orgId, roleIds));
@@ -128,7 +136,7 @@ public class UserService {
         }
         if (request.getStatus() != null) {
             validateStatus(request.getStatus());
-            user.setStatus(request.getStatus());
+            applyStatus(user, request.getStatus());
         }
         return userRepository.save(user);
     }
@@ -141,7 +149,7 @@ public class UserService {
         validateStatus(status);
         User user = findUser(userId);
         checkOrgAccess(user, currentUserId, currentOrgId);
-        user.setStatus(status);
+        applyStatus(user, status);
         return userRepository.save(user);
     }
 
@@ -155,13 +163,20 @@ public class UserService {
             throw new BusinessException("新密码不能与旧密码相同");
         }
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.setMustChangePassword(false);
+        incrementTokenVersion(user);
         return userRepository.save(user);
     }
 
     @Transactional
     public User updateFirstLoginPassword(Integer userId, String newPassword) {
         User user = findUser(userId);
+        if (!user.isMustChangePassword()) {
+            throw new BusinessException("当前账号不需要通过首次登录流程修改密码");
+        }
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.setMustChangePassword(false);
+        incrementTokenVersion(user);
         return userRepository.save(user);
     }
 
@@ -170,8 +185,8 @@ public class UserService {
         User user = findUser(userId);
         checkOrgAccess(user, currentUserId, currentOrgId);
         user.setPassword(passwordEncoder.encode(SystemConstants.DEFAULT_SYSTEM_PASSWORD));
-        // Clearing lastLoginTime makes the next login report firstLogin=true.
-        user.setLastLoginTime(null);
+        user.setMustChangePassword(true);
+        incrementTokenVersion(user);
         userRepository.save(user);
         eventPublisher.publishEvent(new UserPermissionsChangedEvent(userId));
         return user;
@@ -205,6 +220,7 @@ public class UserService {
         if (userRoleService.isSuperAdmin(userId) && !currentIsSuperAdmin) {
             throw new ForbiddenException("无权修改超级管理员的角色");
         }
+        checkRoleGrantScope(roleIds, currentUserId);
 
         userRoleRepository.deleteByUserId(userId);
         createUserRoles(userId, user.getOrgId(), roleIds);
@@ -244,6 +260,9 @@ public class UserService {
             if (!orgId.equals(role.getOrgId())) {
                 throw new BusinessException("角色不属于该用户所在组织: " + role.getRoleName());
             }
+            if (!Integer.valueOf(SystemConstants.STATUS_ENABLED).equals(role.getStatus())) {
+                throw new BusinessException("角色已禁用，不能分配: " + role.getRoleName());
+            }
             UserRole userRole = new UserRole();
             userRole.setUserId(userId);
             userRole.setRoleId(roleId);
@@ -266,6 +285,43 @@ public class UserService {
     private User findUser(Integer userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("用户不存在"));
+    }
+
+    private void incrementTokenVersion(User user) {
+        user.setTokenVersion(user.getTokenVersion() + 1);
+    }
+
+    /**
+     * Disabling/re-enabling an account invalidates tokens issued before the change.
+     */
+    private void applyStatus(User user, Integer status) {
+        if (!Objects.equals(user.getStatus(), status)) {
+            user.setStatus(status);
+            incrementTokenVersion(user);
+        }
+    }
+
+    /**
+     * Non-super administrators can only assign roles whose effective permissions they
+     * already hold, so they cannot grant themselves or a puppet account more rights.
+     */
+    private void checkRoleGrantScope(List<Integer> roleIds, Integer currentUserId) {
+        if (roleIds == null || roleIds.isEmpty() || userRoleService.isSuperAdmin(currentUserId)) {
+            return;
+        }
+        Set<String> owned = new HashSet<>(permissionService.getPermissionCodesByRoleIds(
+                userRoleService.getRoleIdsByUserId(currentUserId)));
+        List<Integer> targetRoleIds = roleIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        List<String> unauthorized = permissionService.getPermissionCodesByRoleIds(targetRoleIds).stream()
+                .filter(code -> !owned.contains(code))
+                .distinct()
+                .collect(Collectors.toList());
+        if (!unauthorized.isEmpty()) {
+            throw new ForbiddenException("无权分配包含未持有权限的角色: " + String.join(", ", unauthorized));
+        }
     }
 
     private String getOrgName(Integer orgId) {

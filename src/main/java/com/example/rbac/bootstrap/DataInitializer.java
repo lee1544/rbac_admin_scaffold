@@ -150,6 +150,7 @@ public class DataInitializer implements ApplicationRunner {
             newUser.setRealName("超级管理员");
             newUser.setOrgId(organization.getId());
             newUser.setStatus(SystemConstants.STATUS_ENABLED);
+            newUser.setMustChangePassword(true);
             admin = userRepository.save(newUser);
             created = true;
         }

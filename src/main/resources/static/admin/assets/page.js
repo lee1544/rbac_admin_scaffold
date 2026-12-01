@@ -389,17 +389,10 @@
           method: 'PUT',
           body: { oldPassword: oldPassword, password: newPassword }
         });
-        var cached = RBAC.getUser();
-        if (cached) {
-          cached.firstLogin = false;
-          RBAC.saveUser(cached);
-        }
-        var firstLoginNote = el('firstLoginNote');
-        if (firstLoginNote) {
-          firstLoginNote.hidden = true;
-        }
+        // Password changes revoke every previously issued token, including this one.
         close();
-        RBAC.toast('密码已更新，下次登录请使用新密码', 'success');
+        RBAC.clearAuth();
+        window.location.replace(RBAC.loginUrl('password-changed'));
       } catch (e) {
         showError(e.message || '密码修改失败，请稍后重试');
       } finally {

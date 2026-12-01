@@ -28,14 +28,30 @@ public class UserRoleService {
         return roleRepository.findAllById(getRoleIdsByUserId(userId));
     }
 
-    public List<String> getRoleCodesByUserId(Integer userId) {
+    /**
+     * Disabled roles are ignored by authorization and are not shown as effective roles.
+     */
+    public List<Role> getEnabledRolesByUserId(Integer userId) {
         return getRolesByUserId(userId).stream()
+                .filter(role -> Integer.valueOf(SystemConstants.STATUS_ENABLED).equals(role.getStatus()))
+                .collect(Collectors.toList());
+    }
+
+    public List<String> getRoleCodesByUserId(Integer userId) {
+        return getEnabledRolesByUserId(userId).stream()
                 .map(Role::getRoleCode)
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Only the global SUPER_ADMIN role (orgId = null, enabled) grants super administration.
+     * Checking the role code alone would let an organization-scoped role with the same
+     * code escalate privileges.
+     */
     public boolean isSuperAdmin(Integer userId) {
-        return getRoleCodesByUserId(userId).contains(SystemConstants.SUPER_ADMIN_ROLE_CODE);
+        return getEnabledRolesByUserId(userId).stream()
+                .anyMatch(role -> role.getOrgId() == null
+                        && SystemConstants.SUPER_ADMIN_ROLE_CODE.equals(role.getRoleCode()));
     }
 
     public boolean isOrgAdmin(Integer userId, Integer orgId) {

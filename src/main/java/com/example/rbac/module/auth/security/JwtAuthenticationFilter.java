@@ -23,6 +23,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -94,12 +95,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private void authenticateUser(HttpServletRequest request, String token) {
         String username = jwtTokenProvider.getUsername(token);
         Integer userId = jwtTokenProvider.getUserId(token);
+        Integer tokenVersion = jwtTokenProvider.getTokenVersion(token);
 
         Optional<User> userOptional = userRepository.findById(userId)
                 .filter(user -> user.getUsername().equals(username))
+                .filter(user -> Objects.equals(user.getTokenVersion(), tokenVersion))
                 .filter(this::isActiveUser);
         if (!userOptional.isPresent()) {
-            // Deleted or disabled account: leave the request unauthenticated (401).
+            // Deleted/disabled account or a token revoked by a password change: 401.
             return;
         }
         User user = userOptional.get();

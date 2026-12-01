@@ -19,9 +19,21 @@ public interface PermissionRepository extends JpaRepository<Permission, Integer>
 
     List<Permission> findByStatus(Integer status);
 
+    /**
+     * All permissions assigned to the roles, regardless of role/permission status.
+     * Used by the management UI so disabled relations can still be inspected.
+     */
     @Query("select distinct p from Permission p, RolePermission rp " +
-            "where p.id = rp.permissionId and rp.roleId in :roleIds and p.status = 1")
+            "where p.id = rp.permissionId and rp.roleId in :roleIds order by p.id")
     List<Permission> findByRoleIds(@Param("roleIds") Collection<Integer> roleIds);
+
+    /**
+     * Effective permissions: only enabled roles and enabled permissions grant access.
+     */
+    @Query("select distinct p from Permission p, RolePermission rp, Role r " +
+            "where p.id = rp.permissionId and rp.roleId = r.id " +
+            "and r.id in :roleIds and r.status = 1 and p.status = 1 order by p.id")
+    List<Permission> findActiveByRoleIds(@Param("roleIds") Collection<Integer> roleIds);
 
     @Query("select p from Permission p where " +
             "(:code is null or :code = '' or p.permissionCode like concat('%', concat(:code, '%'))) and " +
