@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -23,6 +24,14 @@ public interface UserRoleRepository extends JpaRepository<UserRole, Integer> {
     @Modifying(flushAutomatically = true)
     @Query("delete from UserRole ur where ur.userId = :userId")
     void deleteByUserId(@Param("userId") Integer userId);
+
+    /**
+     * Removes only the assignments that are no longer part of the target role set.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from UserRole ur where ur.userId = :userId and ur.roleId in :roleIds")
+    void deleteByUserIdAndRoleIdIn(@Param("userId") Integer userId,
+                                   @Param("roleIds") Collection<Integer> roleIds);
 
     @Modifying(flushAutomatically = true)
     @Query("delete from UserRole ur where ur.roleId = :roleId")

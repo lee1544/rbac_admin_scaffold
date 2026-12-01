@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -224,14 +225,33 @@ public class UserService {
         if (userRoleService.isSuperAdmin(userId) && !currentIsSuperAdmin) {
             throw new ForbiddenException("无权修改超级管理员的角色");
         }
-        checkRoleGrantScope(roleIds, currentUserId);
-        // Validate every requested role before deleting the current assignments.
+        // Validate every requested role before touching the current assignments.
         // A failing request must never leave the user with a partial role set.
         List<Role> roles = validateAssignableRoles(user.getOrgId(), roleIds);
+        Set<Integer> targetRoleIds = roles.stream()
+                .map(Role::getId)
+                .collect(Collectors.toSet());
+        Set<Integer> existingRoleIds = new HashSet<>(userRoleRepository.findRoleIdsByUserId(userId));
 
-        userRoleRepository.deleteByUserId(userId);
-        saveUserRoles(userId, roles);
-        eventPublisher.publishEvent(new UserPermissionsChangedEvent(userId));
+        Set<Integer> addedRoleIds = new HashSet<>(targetRoleIds);
+        addedRoleIds.removeAll(existingRoleIds);
+        Set<Integer> removedRoleIds = new HashSet<>(existingRoleIds);
+        removedRoleIds.removeAll(targetRoleIds);
+
+        // Only newly granted roles need the grant-scope check; revoking is always safe.
+        checkRoleGrantScope(addedRoleIds, currentUserId);
+
+        if (!removedRoleIds.isEmpty()) {
+            userRoleRepository.deleteByUserIdAndRoleIdIn(userId, removedRoleIds);
+        }
+        if (!addedRoleIds.isEmpty()) {
+            saveUserRoles(userId, roles.stream()
+                    .filter(role -> addedRoleIds.contains(role.getId()))
+                    .collect(Collectors.toList()));
+        }
+        if (!addedRoleIds.isEmpty() || !removedRoleIds.isEmpty()) {
+            eventPublisher.publishEvent(new UserPermissionsChangedEvent(userId));
+        }
     }
 
     public List<Role> getUserRoles(Integer userId, Integer currentUserId, Integer currentOrgId) {
@@ -329,7 +349,7 @@ public class UserService {
      * Non-super administrators can only assign roles whose effective permissions they
      * already hold, so they cannot grant themselves or a puppet account more rights.
      */
-    private void checkRoleGrantScope(List<Integer> roleIds, Integer currentUserId) {
+    private void checkRoleGrantScope(Collection<Integer> roleIds, Integer currentUserId) {
         if (roleIds == null || roleIds.isEmpty() || userRoleService.isSuperAdmin(currentUserId)) {
             return;
         }

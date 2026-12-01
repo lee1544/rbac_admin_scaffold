@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -24,6 +25,14 @@ public interface RolePermissionRepository extends JpaRepository<RolePermission, 
     @Modifying(flushAutomatically = true)
     @Query("delete from RolePermission rp where rp.roleId = :roleId")
     void deleteByRoleId(@Param("roleId") Integer roleId);
+
+    /**
+     * Removes only the relations that are no longer part of the target permission set.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from RolePermission rp where rp.roleId = :roleId and rp.permissionId in :permissionIds")
+    void deleteByRoleIdAndPermissionIdIn(@Param("roleId") Integer roleId,
+                                         @Param("permissionIds") Collection<Integer> permissionIds);
 
     @Modifying(flushAutomatically = true)
     @Query("delete from RolePermission rp where rp.permissionId = :permissionId")

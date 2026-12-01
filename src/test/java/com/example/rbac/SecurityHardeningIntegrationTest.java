@@ -179,14 +179,118 @@ class SecurityHardeningIntegrationTest {
         assertTrue(codes.contains("org:view"), "the previous permission should still be assigned");
     }
 
-    private List<String> getRoleCodes(String adminToken, int userId) throws Exception {
+    @Test
+    void roleAssignmentOnlyChangesTheDifference() throws Exception {
+        String adminToken = login("admin", "admin123");
+        int userId = createUser(adminToken, unique("diffrole"), "initial123", null);
+        int defaultRoleId = findRoleId(adminToken, userId, "ORG_USER_");
+        String extraRoleCode = unique("EXTRA");
+        int extraRoleId = createRole(adminToken, extraRoleCode, "附加角色");
+
+        assignRoles(adminToken, userId, defaultRoleId, extraRoleId);
+        List<String> codes = getRoleCodes(adminToken, userId);
+        assertTrue(codes.stream().anyMatch(code -> code.startsWith("ORG_USER_")));
+        assertTrue(codes.contains(extraRoleCode));
+
+        // Only the default role is removed; the retained extra role must survive.
+        assignRoles(adminToken, userId, extraRoleId);
+        codes = getRoleCodes(adminToken, userId);
+        assertFalse(codes.stream().anyMatch(code -> code.startsWith("ORG_USER_")));
+        assertTrue(codes.contains(extraRoleCode));
+
+        // A repeated no-op save keeps the same role.
+        assignRoles(adminToken, userId, extraRoleId);
+        codes = getRoleCodes(adminToken, userId);
+        assertTrue(codes.contains(extraRoleCode));
+    }
+
+    @Test
+    void permissionAssignmentOnlyChangesTheDifference() throws Exception {
+        String adminToken = login("admin", "admin123");
+        int roleId = createRole(adminToken, unique("DIFFPERM"), "增量权限角色");
+        int orgViewId = permissionRepository.findByPermissionCode("org:view").get().getId();
+        int userViewId = permissionRepository.findByPermissionCode("user:view").get().getId();
+
+        assignPermissions(adminToken, roleId, orgViewId);
+        assignPermissions(adminToken, roleId, orgViewId, userViewId);
+        List<String> codes = getPermissionCodes(adminToken, roleId);
+        assertTrue(codes.contains("org:view"));
+        assertTrue(codes.contains("user:view"));
+
+        assignPermissions(adminToken, roleId, userViewId);
+        codes = getPermissionCodes(adminToken, roleId);
+        assertFalse(codes.contains("org:view"));
+        assertTrue(codes.contains("user:view"));
+
+        assignPermissions(adminToken, roleId, userViewId);
+        codes = getPermissionCodes(adminToken, roleId);
+        assertTrue(codes.contains("user:view"));
+    }
+
+    private int findRoleId(String adminToken, int userId, String roleCodePrefix) throws Exception {
+        for (JsonNode role : getRoles(adminToken, userId)) {
+            if (role.path("roleCode").asText().startsWith(roleCodePrefix)) {
+                return role.path("id").asInt();
+            }
+        }
+        throw new AssertionError("role not found: " + roleCodePrefix);
+    }
+
+    private void assignRoles(String adminToken, int userId, int... roleIds) throws Exception {
+        StringBuilder body = new StringBuilder("{\"roleIds\":[");
+        for (int i = 0; i < roleIds.length; i++) {
+            if (i > 0) {
+                body.append(',');
+            }
+            body.append(roleIds[i]);
+        }
+        body.append("]}");
+        mockMvc.perform(post("/api/users/" + userId + "/roles")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.toString()))
+                .andExpect(status().isOk());
+    }
+
+    private void assignPermissions(String adminToken, int roleId, int... permissionIds) throws Exception {
+        StringBuilder body = new StringBuilder("{\"permissionIds\":[");
+        for (int i = 0; i < permissionIds.length; i++) {
+            if (i > 0) {
+                body.append(',');
+            }
+            body.append(permissionIds[i]);
+        }
+        body.append("]}");
+        mockMvc.perform(post("/api/roles/" + roleId + "/permissions")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.toString()))
+                .andExpect(status().isOk());
+    }
+
+    private JsonNode getRoles(String adminToken, int userId) throws Exception {
         MvcResult result = mockMvc.perform(get("/api/users/" + userId + "/roles")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode roles = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+    }
+
+    private List<String> getRoleCodes(String adminToken, int userId) throws Exception {
         List<String> codes = new ArrayList<>();
-        roles.forEach(node -> codes.add(node.path("roleCode").asText()));
+        getRoles(adminToken, userId).forEach(node -> codes.add(node.path("roleCode").asText()));
+        return codes;
+    }
+
+    private List<String> getPermissionCodes(String adminToken, int roleId) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/roles/" + roleId + "/permissions")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        List<String> codes = new ArrayList<>();
+        objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data")
+                .forEach(node -> codes.add(node.path("permissionCode").asText()));
         return codes;
     }
 

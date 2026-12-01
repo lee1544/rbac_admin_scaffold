@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -157,19 +158,15 @@ public class PermissionService {
             }
         }
 
-        rolePermissionRepository.deleteByRoleId(roleId);
-        if (!permissions.isEmpty()) {
-            List<RolePermission> relations = permissions.stream()
-                    .map(permission -> {
-                        RolePermission relation = new RolePermission();
-                        relation.setRoleId(roleId);
-                        relation.setPermissionId(permission.getId());
-                        return relation;
-                    })
-                    .collect(Collectors.toList());
-            rolePermissionRepository.saveAll(relations);
-        }
-        eventPublisher.publishEvent(new RolePermissionsChangedEvent(roleId));
+        List<RolePermission> relations = permissions.stream()
+                .map(permission -> {
+                    RolePermission relation = new RolePermission();
+                    relation.setRoleId(roleId);
+                    relation.setPermissionId(permission.getId());
+                    return relation;
+                })
+                .collect(Collectors.toList());
+        replaceRolePermissions(roleId, relations);
     }
 
     @Transactional
@@ -191,12 +188,38 @@ public class PermissionService {
                     })
                     .collect(Collectors.toList());
         }
+        replaceRolePermissions(roleId, relations);
+    }
 
-        rolePermissionRepository.deleteByRoleId(roleId);
-        if (!relations.isEmpty()) {
-            rolePermissionRepository.saveAll(relations);
+    /**
+     * Applies only the difference between the existing and target permission sets.
+     * Unchanged relations are left untouched, so a no-op save does not churn rows
+     * or evict permission caches.
+     */
+    private void replaceRolePermissions(Integer roleId, List<RolePermission> desiredRelations) {
+        Set<Integer> desiredIds = desiredRelations.stream()
+                .map(RolePermission::getPermissionId)
+                .collect(Collectors.toSet());
+        Set<Integer> existingIds = rolePermissionRepository.findByRoleId(roleId).stream()
+                .map(RolePermission::getPermissionId)
+                .collect(Collectors.toSet());
+
+        Set<Integer> addedIds = new HashSet<>(desiredIds);
+        addedIds.removeAll(existingIds);
+        Set<Integer> removedIds = new HashSet<>(existingIds);
+        removedIds.removeAll(desiredIds);
+
+        if (!removedIds.isEmpty()) {
+            rolePermissionRepository.deleteByRoleIdAndPermissionIdIn(roleId, removedIds);
         }
-        eventPublisher.publishEvent(new RolePermissionsChangedEvent(roleId));
+        if (!addedIds.isEmpty()) {
+            rolePermissionRepository.saveAll(desiredRelations.stream()
+                    .filter(relation -> addedIds.contains(relation.getPermissionId()))
+                    .collect(Collectors.toList()));
+        }
+        if (!addedIds.isEmpty() || !removedIds.isEmpty()) {
+            eventPublisher.publishEvent(new RolePermissionsChangedEvent(roleId));
+        }
     }
 
     @Transactional

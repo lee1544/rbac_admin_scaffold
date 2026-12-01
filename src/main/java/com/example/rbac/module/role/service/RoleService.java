@@ -16,6 +16,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -164,7 +165,18 @@ public class RoleService {
                                         Integer currentOrgId) {
         Role role = findRole(roleId);
         checkRoleAccess(role, currentUserId, currentOrgId);
-        checkPermissionGrantScope(permissionIds, currentUserId);
+        // Only permissions that are actually being added need the grant-scope check.
+        Set<Integer> existingIds = permissionService.getPermissionsByRoleId(roleId).stream()
+                .map(Permission::getId)
+                .collect(Collectors.toSet());
+        List<Integer> addedIds = permissionIds == null
+                ? Collections.emptyList()
+                : permissionIds.stream()
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .filter(id -> !existingIds.contains(id))
+                        .collect(Collectors.toList());
+        checkPermissionGrantScope(addedIds, currentUserId);
         permissionService.assignPermissionsToRole(roleId, permissionIds);
     }
 
