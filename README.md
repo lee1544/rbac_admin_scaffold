@@ -208,6 +208,7 @@ http://localhost:8080/admin
 - 页面通过 REST API 与 JWT 交互，所有 `/api/**` 仍然需要登录与对应权限；
 - `/admin/**` 静态页面本身放行，未登录访问业务页面会被前端跳转到登录页；
 - 菜单与操作按钮根据当前账号权限动态显示（`data-any-permission`）；
+- 登录后可在任意页面顶部“修改密码”，需校验当前密码；首次登录提醒中也可直接打开修改窗口；
 - 超级管理员可在用户/角色页按组织筛选，并可在选中组织下创建用户/角色；
 - 前端 JS 命名空间为 `window.RBAC`，localStorage key 使用 `rbac.admin.*`，便于与宿主项目区分；
 - `assets/common.js` 会自动解包后端统一的 `ApiResponse`，页面代码直接使用 `data`。

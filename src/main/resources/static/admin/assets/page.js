@@ -135,6 +135,14 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-logout]'), function (button) {
       button.addEventListener('click', logout);
     });
+    document.addEventListener('click', function (event) {
+      var trigger = event.target.closest ? event.target.closest('[data-change-password]') : null;
+      if (!trigger) {
+        return;
+      }
+      event.preventDefault();
+      changePassword();
+    });
     Array.prototype.forEach.call(document.querySelectorAll('.sidebar-nav .nav-item'), function (link) {
       link.addEventListener('click', closeSidebar);
     });
@@ -249,6 +257,161 @@
     });
   }
 
+  function changePassword() {
+    var user = currentUser || RBAC.getUser();
+    if (!user || !user.id) {
+      RBAC.toast('正在加载账号信息，请稍候', 'info');
+      return;
+    }
+
+    if (document.querySelector('.password-modal')) {
+      return;
+    }
+
+    var modal = document.createElement('div');
+    modal.className = 'modal is-open password-modal';
+    modal.innerHTML = ''
+      + '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">'
+      + '  <div class="modal-head">'
+      + '    <div>'
+      + '      <p class="eyebrow">PASSWORD</p>'
+      + '      <h2 id="passwordModalTitle">修改密码</h2>'
+      + '      <p class="muted">修改成功后，下次登录请使用新密码。</p>'
+      + '    </div>'
+      + '    <button class="icon-btn modal-close" type="button" data-password-cancel aria-label="关闭">'
+      + '      <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>'
+      + '    </button>'
+      + '  </div>'
+      + '  <form id="passwordForm" novalidate>'
+      + '    <div class="form-grid">'
+      + '      <label class="field field-full">'
+      + '        <span class="field-label">当前密码 <em>*</em></span>'
+      + '        <input id="oldPassword" type="password" maxlength="50" autocomplete="current-password">'
+      + '      </label>'
+      + '      <label class="field field-full">'
+      + '        <span class="field-label">新密码 <em>*</em></span>'
+      + '        <input id="newPassword" type="password" maxlength="50" autocomplete="new-password">'
+      + '        <span class="field-hint">6-50 个字符，建议包含字母、数字和符号。</span>'
+      + '      </label>'
+      + '      <label class="field field-full">'
+      + '        <span class="field-label">确认新密码 <em>*</em></span>'
+      + '        <input id="confirmPassword" type="password" maxlength="50" autocomplete="new-password">'
+      + '      </label>'
+      + '    </div>'
+      + '    <p id="passwordFormError" class="alert alert-error" role="alert" hidden></p>'
+      + '    <div class="modal-foot">'
+      + '      <button class="btn btn-ghost" type="button" data-password-cancel>取消</button>'
+      + '      <button id="passwordSubmitBtn" class="btn btn-primary" type="submit">保存新密码</button>'
+      + '    </div>'
+      + '  </form>'
+      + '</div>';
+    document.body.appendChild(modal);
+
+    var form = modal.querySelector('#passwordForm');
+    var oldInput = modal.querySelector('#oldPassword');
+    var newInput = modal.querySelector('#newPassword');
+    var confirmInput = modal.querySelector('#confirmPassword');
+    var errorBox = modal.querySelector('#passwordFormError');
+    var submitButton = modal.querySelector('#passwordSubmitBtn');
+    var closing = false;
+
+    function showError(message, focusInput) {
+      errorBox.textContent = message;
+      errorBox.hidden = false;
+      if (focusInput) {
+        focusInput.focus();
+      }
+    }
+
+    function close() {
+      if (closing) {
+        return;
+      }
+      closing = true;
+      modal.classList.remove('is-open');
+      document.removeEventListener('keydown', onKey);
+      setTimeout(function () {
+        if (modal.parentNode) {
+          modal.parentNode.removeChild(modal);
+        }
+      }, 180);
+    }
+
+    function onKey(event) {
+      if (event.key === 'Escape') {
+        close();
+      }
+    }
+
+    Array.prototype.forEach.call(modal.querySelectorAll('[data-password-cancel]'), function (button) {
+      button.addEventListener('click', close);
+    });
+    modal.addEventListener('click', function (event) {
+      if (event.target === modal) {
+        close();
+      }
+    });
+    document.addEventListener('keydown', onKey);
+
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+
+      var oldPassword = oldInput.value;
+      var newPassword = newInput.value;
+      var confirmPassword = confirmInput.value;
+
+      if (!oldPassword) {
+        showError('请输入当前密码', oldInput);
+        return;
+      }
+      if (!newPassword) {
+        showError('请输入新密码', newInput);
+        return;
+      }
+      if (newPassword.length < 6 || newPassword.length > 50) {
+        showError('新密码长度必须在 6 到 50 位之间', newInput);
+        return;
+      }
+      if (newPassword === oldPassword) {
+        showError('新密码不能与当前密码相同', newInput);
+        return;
+      }
+      if (confirmPassword !== newPassword) {
+        showError('两次输入的新密码不一致', confirmInput);
+        return;
+      }
+
+      RBAC.setButtonLoading(submitButton, true, '保存中...');
+      try {
+        await RBAC.api('/api/users/' + encodeURIComponent(user.id) + '/password', {
+          method: 'PUT',
+          body: { oldPassword: oldPassword, password: newPassword }
+        });
+        var cached = RBAC.getUser();
+        if (cached) {
+          cached.firstLogin = false;
+          RBAC.saveUser(cached);
+        }
+        var firstLoginNote = el('firstLoginNote');
+        if (firstLoginNote) {
+          firstLoginNote.hidden = true;
+        }
+        close();
+        RBAC.toast('密码已更新，下次登录请使用新密码', 'success');
+      } catch (e) {
+        showError(e.message || '密码修改失败，请稍后重试');
+      } finally {
+        RBAC.setButtonLoading(submitButton, false);
+      }
+    });
+
+    setTimeout(function () {
+      oldInput.focus();
+    }, 80);
+  }
+
   function openModal(id) {
     var modal = el(id);
     if (!modal) {
@@ -309,6 +472,7 @@
       return currentUser;
     },
     confirm: confirmAction,
+    changePassword: changePassword,
     openModal: openModal,
     closeModal: closeModal,
     bindModalClose: bindModalClose,

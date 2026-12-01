@@ -397,6 +397,18 @@ textarea:disabled {
   color: #93370d;
 }
 
+.alert-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.alert-action .btn {
+  flex: none;
+}
+
 .auth-body {
   display: grid;
   place-items: center;
@@ -2023,6 +2035,14 @@ body.modal-open {
 
   .topbar-actions {
     gap: 7px;
+  }
+
+  .password-trigger {
+    padding: 0 10px;
+  }
+
+  .password-trigger span {
+    display: none;
   }
 
   .content {

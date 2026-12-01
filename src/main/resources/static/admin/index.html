@@ -94,6 +94,10 @@
               <small id="topbarUserOrg">-</small>
             </span>
           </span>
+          <button class="btn btn-ghost btn-sm password-trigger" type="button" aria-label="修改密码" title="修改密码" data-change-password>
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="8" cy="12" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M11.5 12H21M17 12v3M20 12v2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span>修改密码</span>
+          </button>
           <button class="btn btn-ghost btn-sm" type="button" data-logout>退出登录</button>
         </div>
       </header>
@@ -118,8 +122,9 @@
           </div>
         </section>
 
-        <div id="firstLoginNote" class="alert alert-warning" role="status" hidden>
-          <strong>首次登录提醒：</strong>当前账号仍在使用初始化密码，建议尽快联系管理员重置为个人密码。
+        <div id="firstLoginNote" class="alert alert-warning alert-action" role="status" hidden>
+          <span><strong>首次登录提醒：</strong>当前账号仍在使用初始化密码，建议立即修改为个人密码。</span>
+          <button class="btn btn-primary btn-sm" type="button" data-change-password>立即修改</button>
         </div>
 
         <section class="stats-grid" aria-label="关键指标">
