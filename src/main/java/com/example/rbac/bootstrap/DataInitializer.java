@@ -114,8 +114,9 @@ public class DataInitializer implements ApplicationRunner {
                     return roleRepository.save(newRole);
                 });
 
-        // Keep the super administrator aligned with the permissions shipped by the scaffold.
-        permissionService.assignPermissionsByCodesToRole(
+        // Add permissions shipped by the scaffold, but never revoke permissions that
+        // were granted through the admin UI in a previous run.
+        permissionService.grantPermissionsByCodesToRole(
                 role.getId(),
                 SystemConstants.BASE_PERMISSIONS.keySet().toArray(new String[0]));
         return role;

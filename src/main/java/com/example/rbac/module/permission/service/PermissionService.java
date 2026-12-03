@@ -202,6 +202,40 @@ public class PermissionService {
         replaceRolePermissions(roleId, relations);
     }
 
+    /**
+     * Adds the scaffold permissions that are missing, without removing anything.
+     * Unlike {@link #assignPermissionsByCodesToRole}, permissions granted through
+     * the admin UI survive a restart that re-runs the seed data.
+     */
+    @Transactional
+    public void grantPermissionsByCodesToRole(Integer roleId, String[] permissionCodes) {
+        if (permissionCodes == null || permissionCodes.length == 0) {
+            return;
+        }
+        Set<String> codes = new HashSet<>();
+        Collections.addAll(codes, permissionCodes);
+        Set<Integer> existingIds = rolePermissionRepository.findByRoleId(roleId).stream()
+                .map(RolePermission::getPermissionId)
+                .collect(Collectors.toSet());
+
+        Set<Integer> seenIds = new HashSet<>();
+        List<RolePermission> additions = new ArrayList<>();
+        for (String code : codes) {
+            Permission permission = permissionRepository.findByPermissionCode(code)
+                    .orElseThrow(() -> new BusinessException("权限不存在: " + code));
+            if (!existingIds.contains(permission.getId()) && seenIds.add(permission.getId())) {
+                RolePermission relation = new RolePermission();
+                relation.setRoleId(roleId);
+                relation.setPermissionId(permission.getId());
+                additions.add(relation);
+            }
+        }
+        if (!additions.isEmpty()) {
+            rolePermissionRepository.saveAll(additions);
+            eventPublisher.publishEvent(new RolePermissionsChangedEvent(roleId));
+        }
+    }
+
     @Transactional
     public void assignPermissionsByCodesToRole(Integer roleId, String[] permissionCodes) {
         List<RolePermission> relations;

@@ -515,7 +515,7 @@ permissions.put("product:view", "查看商品");
 permissions.put("product:create", "创建商品");
 ```
 
-重启后 `DataInitializer` 会自动补齐缺失权限，并将全部基础权限同步给 `SUPER_ADMIN`。
+重启后 `DataInitializer` 会自动补齐缺失权限，并把缺失的基础权限补给 `SUPER_ADMIN`；通过管理后台额外授予的权限会被保留，不会被覆盖。
 
 在接口上声明所需权限：
 
@@ -530,7 +530,7 @@ public ApiResponse<Product> create(@Valid @RequestBody CreateProductRequest requ
 ### 7.2 新增接口权限
 
 1. 在 `SystemConstants.BASE_PERMISSIONS` 增加权限编码与名称。
-2. 给 Controller 方法加 `@RequirePermission("资源:动作")`。
+2. 给 Controller 方法或整个 Controller 类加 `@RequirePermission("资源:动作")`；类级注解覆盖该类所有方法，方法级注解优先级更高。
 3. 通过角色授权接口把新权限分配给需要的角色。
 4. 用户权限缓存会在角色权限变更时自动失效，无需手动清理。
 

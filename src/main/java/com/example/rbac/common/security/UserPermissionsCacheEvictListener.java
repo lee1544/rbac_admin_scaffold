@@ -1,8 +1,9 @@
 package com.example.rbac.common.security;
 
 import com.example.rbac.common.event.UserPermissionsChangedEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
 public class UserPermissionsCacheEvictListener {
@@ -13,7 +14,9 @@ public class UserPermissionsCacheEvictListener {
         this.userPermissionCache = userPermissionCache;
     }
 
-    @EventListener
+    // Evict only after commit: a concurrent request must not repopulate the cache
+    // with the pre-change permissions while the writer transaction is still open.
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onUserPermissionsChanged(UserPermissionsChangedEvent event) {
         userPermissionCache.evict(event.getUserId());
     }

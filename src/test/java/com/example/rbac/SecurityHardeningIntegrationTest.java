@@ -1,10 +1,15 @@
 package com.example.rbac;
 
+import com.example.rbac.bootstrap.DataInitializer;
+import com.example.rbac.common.constant.SystemConstants;
 import com.example.rbac.module.permission.repository.PermissionRepository;
+import com.example.rbac.module.role.entity.Role;
+import com.example.rbac.module.role.repository.RoleRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -47,6 +52,12 @@ class SecurityHardeningIntegrationTest {
 
     @Autowired
     private PermissionRepository permissionRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
+    @Autowired
+    private DataInitializer dataInitializer;
 
     @Test
     void passwordChangeRevokesOldTokenAndGatesFirstLoginEndpoint() throws Exception {
@@ -298,6 +309,32 @@ class SecurityHardeningIntegrationTest {
         List<String> codes = new ArrayList<>();
         target.path("permissions").forEach(node -> codes.add(node.path("permissionCode").asText()));
         assertTrue(codes.contains("org:view"));
+    }
+
+    @Test
+    void reinitializationKeepsSuperAdminPermissionsGrantedThroughTheUi() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String code = unique("ui_perm");
+        MvcResult created = mockMvc.perform(post("/api/permissions")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"permissionCode\":\"" + code
+                                + "\",\"permissionName\":\"UI新增权限\",\"status\":1}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        int permissionId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .path("data").path("id").asInt();
+
+        Role superAdmin = roleRepository
+                .findByRoleCodeAndOrgIdIsNull(SystemConstants.SUPER_ADMIN_ROLE_CODE).get();
+        assignPermissions(adminToken, superAdmin.getId(), permissionId);
+
+        // Simulate a restart: seed data runs again on every startup.
+        dataInitializer.run(new DefaultApplicationArguments(new String[0]));
+
+        List<String> codes = getPermissionCodes(adminToken, superAdmin.getId());
+        assertTrue(codes.contains(code), "UI-granted permission must survive re-initialization");
+        assertTrue(codes.contains("user:create"), "scaffold permissions must still be present");
     }
 
     private int findRoleId(String adminToken, int userId, String roleCodePrefix) throws Exception {

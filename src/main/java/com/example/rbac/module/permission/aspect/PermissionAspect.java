@@ -18,9 +18,24 @@ import java.util.List;
 @Component
 public class PermissionAspect {
 
+    /**
+     * Method-level annotations take precedence. The class-level advice is excluded
+     * whenever the method carries its own annotation, so a single check runs.
+     */
     @Around("@annotation(requirePermission)")
-    public Object checkPermission(ProceedingJoinPoint joinPoint,
-                                  RequirePermission requirePermission) throws Throwable {
+    public Object checkMethodPermission(ProceedingJoinPoint joinPoint,
+                                        RequirePermission requirePermission) throws Throwable {
+        return checkPermission(joinPoint, requirePermission);
+    }
+
+    @Around("@within(requirePermission) && !@annotation(com.example.rbac.common.security.RequirePermission)")
+    public Object checkClassPermission(ProceedingJoinPoint joinPoint,
+                                       RequirePermission requirePermission) throws Throwable {
+        return checkPermission(joinPoint, requirePermission);
+    }
+
+    private Object checkPermission(ProceedingJoinPoint joinPoint,
+                                   RequirePermission requirePermission) throws Throwable {
         ServletRequestAttributes attributes =
                 (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         if (attributes == null) {
