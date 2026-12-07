@@ -6,6 +6,30 @@
 
 ---
 
+## 快速创建新项目
+
+在脚手架仓库根目录运行：
+
+```powershell
+.\scripts\new-project.ps1 `
+  -Name "订单中心" `
+  -Slug order-center `
+  -RepoUrl https://github.com/acme/rbac-admin-scaffold.git
+```
+
+脚本会自动完成：克隆脚手架、改项目名/应用名/数据库名/品牌文案、生成随机 JWT 密钥、初始化 Git、创建 MySQL 数据库。详见 [`scripts/README.md`](scripts/README.md)。
+
+生成后：
+
+```powershell
+cd ..\order-center
+mvn spring-boot:run
+```
+
+访问 `http://localhost:8080/admin`，默认账号 `admin / admin123`。
+
+---
+
 ## 1. 技术栈
 
 | 分类 | 选型 |
