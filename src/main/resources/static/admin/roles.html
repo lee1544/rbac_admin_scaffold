@@ -62,7 +62,18 @@
 
         <div class="table-footer">
           <div id="pageInfo" class="muted">&mdash;</div>
-          <div class="muted-value">角色按组织隔离</div>
+          <div class="pager">
+            <select id="pageSize" class="select-compact" aria-label="每页数量">
+              <option value="10">10 条 / 页</option>
+              <option value="20">20 条 / 页</option>
+              <option value="50">50 条 / 页</option>
+            </select>
+            <button id="firstPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">首页</button>
+            <button id="prevPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">上一页</button>
+            <span id="pageNumber" class="page-number">0 / 0</span>
+            <button id="nextPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">下一页</button>
+            <button id="lastPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">末页</button>
+          </div>
         </div>
       </section>
     </div>

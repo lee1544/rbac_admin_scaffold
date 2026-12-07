@@ -2,6 +2,7 @@ package com.example.rbac.module.organization.controller;
 
 import com.example.rbac.common.api.ApiResponse;
 import com.example.rbac.common.api.PageResponse;
+import com.example.rbac.common.audit.AuditLog;
 import com.example.rbac.common.security.RequirePermission;
 import com.example.rbac.common.security.UserContext;
 import com.example.rbac.module.organization.dto.CreateOrganizationRequest;
@@ -31,6 +32,7 @@ public class OrganizationController {
         this.organizationService = organizationService;
     }
 
+    @AuditLog(module = "组织管理", action = "创建组织")
     @RequirePermission("org:create")
     @PostMapping
     public ApiResponse<Organization> createOrganization(
@@ -56,6 +58,7 @@ public class OrganizationController {
                 id, UserContext.getCurrentUserId(), UserContext.getCurrentOrgId()));
     }
 
+    @AuditLog(module = "组织管理", action = "更新组织")
     @RequirePermission("org:update")
     @PutMapping("/{id}")
     public ApiResponse<Organization> updateOrganization(
@@ -65,6 +68,7 @@ public class OrganizationController {
                 id, request, UserContext.getCurrentUserId(), UserContext.getCurrentOrgId()));
     }
 
+    @AuditLog(module = "组织管理", action = "删除组织")
     @RequirePermission("org:delete")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> deleteOrganization(@PathVariable Integer id) {

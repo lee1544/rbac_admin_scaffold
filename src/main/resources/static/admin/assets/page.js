@@ -136,7 +136,16 @@
       button.addEventListener('click', logout);
     });
     document.addEventListener('click', function (event) {
-      var trigger = event.target.closest ? event.target.closest('[data-change-password]') : null;
+      if (!event.target.closest) {
+        return;
+      }
+      var profileTrigger = event.target.closest('[data-edit-profile]');
+      if (profileTrigger) {
+        event.preventDefault();
+        editProfile();
+        return;
+      }
+      var trigger = event.target.closest('[data-change-password]');
       if (!trigger) {
         return;
       }
@@ -255,6 +264,192 @@
       document.addEventListener('keydown', onKey);
       ok.focus();
     });
+  }
+
+  function editProfile() {
+    var cached = currentUser || RBAC.getUser();
+    if (document.querySelector('.profile-modal')) {
+      return;
+    }
+
+    var modal = document.createElement('div');
+    modal.className = 'modal is-open profile-modal';
+    modal.innerHTML = ''
+      + '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">'
+      + '  <div class="modal-head">'
+      + '    <div>'
+      + '        <p class="eyebrow">PROFILE</p>'
+      + '        <h2 id="profileModalTitle">个人资料</h2>'
+      + '        <p class="muted">用户名、所属组织和角色由管理员维护，姓名可以自行修改。</p>'
+      + '    </div>'
+      + '    <button class="icon-btn modal-close" type="button" data-profile-cancel aria-label="关闭">'
+      + '      <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>'
+      + '    </button>'
+      + '  </div>'
+      + '  <form id="profileForm" novalidate>'
+      + '    <div class="form-grid">'
+      + '      <label class="field">'
+      + '        <span class="field-label">用户名</span>'
+      + '        <input id="profileUsername" type="text" readonly>'
+      + '      </label>'
+      + '      <label class="field">'
+      + '        <span class="field-label">所属组织</span>'
+      + '        <input id="profileOrg" type="text" readonly>'
+      + '      </label>'
+      + '      <label class="field field-full">'
+      + '        <span class="field-label">姓名 <em>*</em></span>'
+      + '        <input id="profileRealName" type="text" maxlength="50" autocomplete="off">'
+      + '      </label>'
+      + '    </div>'
+      + '    <div class="profile-meta">'
+      + '      <span class="field-label">角色</span>'
+      + '      <span id="profileRoles" class="badge-list"><span class="muted">-</span></span>'
+      + '    </div>'
+      + '    <p id="profileFormError" class="alert alert-error" role="alert" hidden></p>'
+      + '    <div class="modal-foot profile-foot">'
+      + '      <button id="logoutAllBtn" class="btn btn-ghost btn-danger-ghost" type="button">退出所有设备</button>'
+      + '      <span class="modal-foot-spacer"></span>'
+      + '      <button class="btn btn-ghost" type="button" data-profile-cancel>取消</button>'
+      + '      <button id="profileSubmitBtn" class="btn btn-primary" type="submit">保存资料</button>'
+      + '    </div>'
+      + '  </form>'
+      + '</div>';
+    document.body.appendChild(modal);
+
+    var form = modal.querySelector('#profileForm');
+    var usernameInput = modal.querySelector('#profileUsername');
+    var orgInput = modal.querySelector('#profileOrg');
+    var realNameInput = modal.querySelector('#profileRealName');
+    var rolesNode = modal.querySelector('#profileRoles');
+    var errorBox = modal.querySelector('#profileFormError');
+    var submitButton = modal.querySelector('#profileSubmitBtn');
+    var logoutAllButton = modal.querySelector('#logoutAllBtn');
+    var closing = false;
+
+    function render(user) {
+      usernameInput.value = user.username || '-';
+      orgInput.value = user.orgName || '-';
+      realNameInput.value = user.realName || '';
+      rolesNode.textContent = '';
+      var roles = Array.isArray(user.roles) ? user.roles : [];
+      if (roles.length === 0) {
+        var empty = document.createElement('span');
+        empty.className = 'muted';
+        empty.textContent = '-';
+        rolesNode.appendChild(empty);
+        return;
+      }
+      roles.forEach(function (role) {
+        var badge = document.createElement('span');
+        badge.className = 'role-badge';
+        badge.textContent = role;
+        rolesNode.appendChild(badge);
+      });
+    }
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.hidden = false;
+    }
+
+    function close() {
+      if (closing) {
+        return;
+      }
+      closing = true;
+      modal.classList.remove('is-open');
+      document.removeEventListener('keydown', onKey);
+      setTimeout(function () {
+        if (modal.parentNode) {
+          modal.parentNode.removeChild(modal);
+        }
+      }, 180);
+    }
+
+    function onKey(event) {
+      if (event.key === 'Escape') {
+        close();
+      }
+    }
+
+    if (cached) {
+      render(cached);
+    }
+    RBAC.api('/api/auth/profile', { timeout: 10000 }).then(function (user) {
+      if (user) {
+        render(user);
+      }
+    }, function (error) {
+      if (error.status !== 401) {
+        RBAC.toast(error.message || '个人资料加载失败', 'error');
+      }
+    });
+
+    Array.prototype.forEach.call(modal.querySelectorAll('[data-profile-cancel]'), function (button) {
+      button.addEventListener('click', close);
+    });
+    modal.addEventListener('click', function (event) {
+      if (event.target === modal) {
+        close();
+      }
+    });
+    document.addEventListener('keydown', onKey);
+
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      errorBox.hidden = true;
+      var realName = realNameInput.value.trim();
+      if (!realName) {
+        showError('请输入姓名');
+        realNameInput.focus();
+        return;
+      }
+
+      RBAC.setButtonLoading(submitButton, true, '保存中...');
+      try {
+        var updated = await RBAC.api('/api/auth/profile', {
+          method: 'PUT',
+          body: { realName: realName }
+        });
+        if (updated) {
+          currentUser = updated;
+          RBAC.saveUser(updated);
+          applyUser(updated);
+        }
+        RBAC.toast('个人资料已更新', 'success');
+        close();
+      } catch (e) {
+        showError(e.message || '保存失败，请稍后重试');
+      } finally {
+        RBAC.setButtonLoading(submitButton, false);
+      }
+    });
+
+    logoutAllButton.addEventListener('click', async function () {
+      var confirmed = await confirmAction({
+        title: '退出所有设备',
+        message: '这会立即使所有已登录设备失效，包括当前会话。确定继续吗？',
+        confirmText: '全部退出',
+        danger: true
+      });
+      if (!confirmed) {
+        return;
+      }
+      RBAC.setButtonLoading(logoutAllButton, true, '正在退出...');
+      try {
+        await RBAC.api('/api/auth/logout-all', { method: 'POST' });
+        close();
+        RBAC.clearAuth();
+        window.location.replace(RBAC.loginUrl('logout-all'));
+      } catch (e) {
+        RBAC.setButtonLoading(logoutAllButton, false);
+        showError(e.message || '退出所有设备失败，请稍后重试');
+      }
+    });
+
+    setTimeout(function () {
+      realNameInput.focus();
+    }, 80);
   }
 
   function changePassword() {
@@ -465,6 +660,7 @@
       return currentUser;
     },
     confirm: confirmAction,
+    editProfile: editProfile,
     changePassword: changePassword,
     openModal: openModal,
     closeModal: closeModal,

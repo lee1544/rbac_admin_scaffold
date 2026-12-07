@@ -10,7 +10,10 @@
     editing: null,
     permissionRole: null,
     orgId: '',
-    orgs: []
+    orgs: [],
+    page: 0,
+    size: 10,
+    pageData: null
   };
 
   function permissionModule(code) {
@@ -51,6 +54,7 @@
       filterForm.addEventListener('submit', function (event) {
         event.preventDefault();
         state.orgId = el('roleOrgFilter').value;
+        state.page = 0;
         loadAll();
       });
     }
@@ -59,6 +63,7 @@
       resetFilterBtn.addEventListener('click', function () {
         el('roleOrgFilter').value = '';
         state.orgId = '';
+        state.page = 0;
         loadAll();
       });
     }
@@ -66,9 +71,27 @@
     if (orgFilter) {
       orgFilter.addEventListener('change', function () {
         state.orgId = orgFilter.value;
+        state.page = 0;
         loadAll();
       });
     }
+    el('pageSize').addEventListener('change', function () {
+      state.size = Number(el('pageSize').value) || 10;
+      state.page = 0;
+      loadAll();
+    });
+    el('firstPageBtn').addEventListener('click', function () {
+      goPage(0);
+    });
+    el('prevPageBtn').addEventListener('click', function () {
+      goPage(state.page - 1);
+    });
+    el('nextPageBtn').addEventListener('click', function () {
+      goPage(state.page + 1);
+    });
+    el('lastPageBtn').addEventListener('click', function () {
+      goPage(state.pageData ? state.pageData.totalPages - 1 : 0);
+    });
     el('createBtn').addEventListener('click', openCreate);
     el('roleForm').addEventListener('submit', submitRole);
     el('permissionSearch').addEventListener('input', filterPermissions);
@@ -131,8 +154,13 @@
 
   async function loadAll() {
     el('listSummary').textContent = '加载中...';
-    var rolesUrl = '/api/roles' + (state.orgId ? ('?orgId=' + encodeURIComponent(state.orgId)) : '');
-    var rolesRequest = RBAC.api(rolesUrl).then(
+    var rolesQuery = new URLSearchParams();
+    rolesQuery.set('page', String(state.page));
+    rolesQuery.set('size', String(state.size));
+    if (state.orgId) {
+      rolesQuery.set('orgId', state.orgId);
+    }
+    var rolesRequest = RBAC.api('/api/roles?' + rolesQuery.toString()).then(
       function (data) {
         return { data: data };
       },
@@ -140,7 +168,7 @@
         return { error: error };
       }
     );
-    var permissionsRequest = RBAC.api('/api/permissions').then(
+    var permissionsRequest = RBAC.api('/api/permissions?page=0&size=100').then(
       function (data) {
         return { data: data };
       },
@@ -152,14 +180,20 @@
 
     var rolesResult = results[0];
     var rolesOk = !rolesResult.error;
-    state.roles = rolesOk && Array.isArray(rolesResult.data) ? rolesResult.data : [];
+    var rolesPage = rolesOk ? rolesResult.data : null;
+    state.pageData = rolesPage || { items: [], totalElements: 0, totalPages: 0 };
+    state.roles = rolesPage && Array.isArray(rolesPage.items) ? rolesPage.items : [];
     if (!rolesOk) {
       renderError(rolesResult.error.message);
+    } else if (state.roles.length === 0 && state.page > 0 && state.pageData.totalElements > 0) {
+      state.page -= 1;
+      return loadAll();
     }
 
     var permissionsResult = results[1];
-    state.permissions = !permissionsResult.error && Array.isArray(permissionsResult.data)
-      ? permissionsResult.data
+    var permissionsPage = !permissionsResult.error ? permissionsResult.data : null;
+    state.permissions = permissionsPage && Array.isArray(permissionsPage.items)
+      ? permissionsPage.items
       : [];
     if (permissionsResult.error && rolesOk) {
       RBAC.toast('权限列表加载失败：' + permissionsResult.error.message, 'error');
@@ -167,7 +201,28 @@
 
     if (rolesOk) {
       renderTable();
+      renderPager();
     }
+  }
+
+  function renderPager() {
+    var data = state.pageData || { totalElements: 0, totalPages: 0 };
+    var totalPages = data.totalPages || 0;
+    el('pageInfo').textContent = '共 ' + data.totalElements + ' 个角色';
+    el('pageNumber').textContent = totalPages === 0 ? '0 / 0' : (state.page + 1) + ' / ' + totalPages;
+    el('firstPageBtn').disabled = state.page <= 0;
+    el('prevPageBtn').disabled = state.page <= 0;
+    el('nextPageBtn').disabled = totalPages === 0 || state.page >= totalPages - 1;
+    el('lastPageBtn').disabled = totalPages === 0 || state.page >= totalPages - 1;
+  }
+
+  function goPage(page) {
+    var totalPages = state.pageData ? state.pageData.totalPages : 0;
+    if (page < 0 || (totalPages > 0 && page >= totalPages) || (!state.pageData && page > 0)) {
+      return;
+    }
+    state.page = page;
+    loadAll();
   }
 
   function isSystemRole(role) {
@@ -230,8 +285,8 @@
         + '</tr>';
     }).join('');
 
-    el('listSummary').textContent = '共 ' + state.roles.length + ' 个角色';
-    el('pageInfo').textContent = '共 ' + state.roles.length + ' 个角色';
+    var total = state.pageData ? state.pageData.totalElements : state.roles.length;
+    el('listSummary').textContent = '共 ' + total + ' 个角色';
   }
 
   function renderError(message) {
@@ -332,8 +387,8 @@
 
     try {
       if (state.permissions.length === 0) {
-        var permissions = await RBAC.api('/api/permissions');
-        state.permissions = Array.isArray(permissions) ? permissions : [];
+        var permissions = await RBAC.api('/api/permissions?page=0&size=100');
+        state.permissions = permissions && Array.isArray(permissions.items) ? permissions.items : [];
       }
 
       var current = await RBAC.api('/api/roles/' + role.id + '/permissions');

@@ -291,7 +291,9 @@
     { key: 'user', label: '用户管理', scope: 'system', prefixes: ['user'] },
     { key: 'org', label: '组织管理', scope: 'system', prefixes: ['org'] },
     { key: 'role', label: '角色管理', scope: 'system', prefixes: ['role'] },
-    { key: 'permission', label: '权限管理', scope: 'system', prefixes: ['permission'] }
+    { key: 'permission', label: '权限管理', scope: 'system', prefixes: ['permission'] },
+    { key: 'login-log', label: '登录日志', scope: 'system', prefixes: ['login-log'] },
+    { key: 'audit-log', label: '审计日志', scope: 'system', prefixes: ['audit-log'] }
   ];
 
   var PERMISSION_MODULE_OTHER = { key: 'other', label: '未归类', scope: 'other' };

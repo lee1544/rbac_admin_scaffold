@@ -11,6 +11,8 @@ import com.example.rbac.module.permission.entity.RolePermission;
 import com.example.rbac.module.permission.repository.PermissionRepository;
 import com.example.rbac.module.permission.repository.RolePermissionRepository;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,8 +43,8 @@ public class PermissionService {
         this.eventPublisher = eventPublisher;
     }
 
-    public List<Permission> search(String code, String name, Integer status) {
-        return permissionRepository.search(code, name, status);
+    public Page<Permission> search(String keyword, String code, String name, Integer status, Pageable pageable) {
+        return permissionRepository.search(keyword, code, name, status, pageable);
     }
 
     public Permission getById(Integer id) {

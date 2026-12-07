@@ -13,6 +13,8 @@ import com.example.rbac.module.role.entity.Role;
 import com.example.rbac.module.role.repository.RoleRepository;
 import com.example.rbac.module.role.repository.UserRoleRepository;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,16 +61,17 @@ public class RoleService {
         return requestedOrgId;
     }
 
-    public List<Role> getRolesByOrgId(Integer orgId, String roleName) {
-        List<Role> roles = roleRepository.searchByOrgId(orgId, roleName);
+    public Page<Role> getRolesByOrgId(Integer orgId, String roleName, Pageable pageable) {
+        Page<Role> page = roleRepository.searchByOrgId(orgId, roleName, pageable);
+        List<Role> roles = page.getContent();
         if (roles.isEmpty()) {
-            return roles;
+            return page;
         }
         Map<Integer, List<Permission>> permissionsByRole = permissionService.getPermissionsByRoleIds(
                 roles.stream().map(Role::getId).collect(Collectors.toList()));
         roles.forEach(role -> role.setPermissions(
                 permissionsByRole.getOrDefault(role.getId(), Collections.emptyList())));
-        return roles;
+        return page;
     }
 
     public Role getRoleById(Integer id, Integer currentUserId, Integer currentOrgId) {

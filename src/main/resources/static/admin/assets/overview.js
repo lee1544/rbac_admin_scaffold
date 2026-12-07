@@ -132,13 +132,13 @@
       });
     }
     if (AdminPage.can('role:view')) {
-      loadStat('statRoles', '/api/roles', function (payload) {
-        return Array.isArray(payload) ? payload.length : null;
+      loadStat('statRoles', '/api/roles?page=0&size=1', function (payload) {
+        return payload && payload.totalElements;
       });
     }
     if (AdminPage.can('permission:view')) {
-      loadStat('statPermissions', '/api/permissions', function (payload) {
-        return Array.isArray(payload) ? payload.length : null;
+      loadStat('statPermissions', '/api/permissions?page=0&size=1', function (payload) {
+        return payload && payload.totalElements;
       });
     }
   });

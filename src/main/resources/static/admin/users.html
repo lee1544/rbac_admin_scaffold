@@ -54,10 +54,21 @@
           </div>
         </form>
 
+        <div id="batchBar" class="batch-bar" hidden>
+          <span id="batchSummary" class="batch-summary">已选择 0 个用户</span>
+          <div class="batch-actions">
+            <button id="batchEnableBtn" class="btn btn-ghost btn-sm" type="button" data-any-permission="user:update">批量启用</button>
+            <button id="batchDisableBtn" class="btn btn-ghost btn-sm" type="button" data-any-permission="user:update">批量禁用</button>
+            <button id="batchDeleteBtn" class="btn btn-ghost btn-sm btn-danger-ghost" type="button" data-any-permission="user:delete">批量删除</button>
+            <button id="batchClearBtn" class="btn btn-ghost btn-sm" type="button">取消选择</button>
+          </div>
+        </div>
+
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
+                <th class="th-select"><input id="selectAllUsers" type="checkbox" aria-label="全选当前页用户"></th>
                 <th>用户名</th>
                 <th>姓名</th>
                 <th>角色</th>

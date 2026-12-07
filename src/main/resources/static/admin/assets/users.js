@@ -14,6 +14,7 @@
     items: [],
     pageData: null,
     roles: [],
+    selected: {},
     editing: null,
     roleUser: null
   };
@@ -126,6 +127,47 @@
         removeUser(user);
       }
     });
+    el('userTableBody').addEventListener('change', function (event) {
+      var input = event.target.closest('[data-select-user]');
+      if (!input || input.disabled) {
+        return;
+      }
+      var id = Number(input.getAttribute('data-select-user'));
+      if (input.checked) {
+        state.selected[id] = true;
+      } else {
+        delete state.selected[id];
+      }
+      syncSelectAll();
+      updateBatchBar();
+    });
+    el('selectAllUsers').addEventListener('change', function () {
+      var checked = el('selectAllUsers').checked;
+      Array.prototype.forEach.call(
+        el('userTableBody').querySelectorAll('[data-select-user]:not(:disabled)'),
+        function (input) {
+          input.checked = checked;
+          var id = Number(input.getAttribute('data-select-user'));
+          if (checked) {
+            state.selected[id] = true;
+          } else {
+            delete state.selected[id];
+          }
+        }
+      );
+      updateBatchBar();
+    });
+    el('batchEnableBtn').addEventListener('click', function () {
+      batchStatus(1);
+    });
+    el('batchDisableBtn').addEventListener('click', function () {
+      batchStatus(0);
+    });
+    el('batchDeleteBtn').addEventListener('click', batchDelete);
+    el('batchClearBtn').addEventListener('click', function () {
+      clearSelection();
+      renderTable();
+    });
   }
 
   /** 超级管理员可按组织筛选：加载全部组织填充下拉框。 */
@@ -148,15 +190,21 @@
 
   async function loadRoles(orgId) {
     try {
-      var url = '/api/roles' + (orgId ? ('?orgId=' + encodeURIComponent(orgId)) : '');
-      var roles = await RBAC.api(url);
-      state.roles = Array.isArray(roles) ? roles : [];
+      var query = new URLSearchParams();
+      query.set('page', '0');
+      query.set('size', '100');
+      if (orgId) {
+        query.set('orgId', String(orgId));
+      }
+      var result = await RBAC.api('/api/roles?' + query.toString());
+      state.roles = result && Array.isArray(result.items) ? result.items : [];
     } catch (e) {
       state.roles = [];
     }
   }
 
   async function loadList() {
+    clearSelection();
     el('listSummary').textContent = '加载中...';
     var query = new URLSearchParams();
     query.set('page', String(state.page));
@@ -192,8 +240,10 @@
   function renderTable() {
     var body = el('userTableBody');
     if (state.items.length === 0) {
-      body.innerHTML = '<tr><td colspan="7"><div class="table-state table-empty"><strong>暂无用户</strong><span>可以点击右上角“新建用户”添加账号。</span></div></td></tr>';
+      body.innerHTML = '<tr><td colspan="8"><div class="table-state table-empty"><strong>暂无用户</strong><span>可以点击右上角“新建用户”添加账号。</span></div></td></tr>';
       el('listSummary').textContent = '共 0 个用户';
+      syncSelectAll();
+      updateBatchBar();
       return;
     }
 
@@ -228,6 +278,9 @@
       }
 
       return '<tr>'
+        + '<td class="td-select"><input type="checkbox" data-select-user="' + user.id + '"'
+        + (state.selected[user.id] ? ' checked' : '') + ' aria-label="选择用户 '
+        + RBAC.escapeHtml(user.username) + '"></td>'
         + '<td><span class="code-pill">' + RBAC.escapeHtml(user.username) + '</span>'
         + (isSelf ? ' <span class="self-tag">当前</span>' : '')
         + (AdminPage.isSuperAdmin()
@@ -253,6 +306,8 @@
     el('listSummary').textContent = '共 ' + state.pageData.totalElements + ' 个用户'
       + (state.realname ? '，姓名：' + state.realname : '')
       + orgLabel;
+    syncSelectAll();
+    updateBatchBar();
   }
 
   function renderRoleBadges(user) {
@@ -276,9 +331,133 @@
   }
 
   function renderError(message) {
-    el('userTableBody').innerHTML = '<tr><td colspan="7"><div class="table-state table-empty"><strong>加载失败</strong><span>'
+    el('userTableBody').innerHTML = '<tr><td colspan="8"><div class="table-state table-empty"><strong>加载失败</strong><span>'
       + RBAC.escapeHtml(message) + '</span><button class="btn btn-ghost btn-sm" type="button" onclick="location.reload()">重新加载</button></div></td></tr>';
     el('listSummary').textContent = '加载失败';
+    syncSelectAll();
+    updateBatchBar();
+  }
+
+  function selectedIds() {
+    return Object.keys(state.selected)
+      .map(function (id) {
+        return Number(id);
+      })
+      .filter(function (id) {
+        return !isNaN(id);
+      });
+  }
+
+  function clearSelection() {
+    state.selected = {};
+    var selectAll = el('selectAllUsers');
+    if (selectAll) {
+      selectAll.checked = false;
+      selectAll.indeterminate = false;
+    }
+    Array.prototype.forEach.call(
+      document.querySelectorAll('[data-select-user]'),
+      function (input) {
+        input.checked = false;
+      }
+    );
+    updateBatchBar();
+  }
+
+  function syncSelectAll() {
+    var selectAll = el('selectAllUsers');
+    if (!selectAll) {
+      return;
+    }
+    var inputs = document.querySelectorAll('#userTableBody [data-select-user]');
+    if (!inputs.length) {
+      selectAll.checked = false;
+      selectAll.indeterminate = false;
+      selectAll.disabled = true;
+      return;
+    }
+    var checkedCount = 0;
+    Array.prototype.forEach.call(inputs, function (input) {
+      if (input.checked) {
+        checkedCount += 1;
+      }
+    });
+    selectAll.disabled = false;
+    selectAll.checked = checkedCount === inputs.length;
+    selectAll.indeterminate = checkedCount > 0 && checkedCount < inputs.length;
+  }
+
+  function updateBatchBar() {
+    var bar = el('batchBar');
+    if (!bar) {
+      return;
+    }
+    var ids = selectedIds();
+    bar.hidden = ids.length === 0;
+    var summary = el('batchSummary');
+    if (summary) {
+      summary.textContent = '已选择 ' + ids.length + ' 个用户';
+    }
+  }
+
+  async function batchStatus(status) {
+    var ids = selectedIds();
+    if (ids.length === 0) {
+      return;
+    }
+    var enabling = Number(status) === 1;
+    var confirmed = await AdminPage.confirm({
+      title: enabling ? '批量启用用户' : '批量禁用用户',
+      message: enabling
+        ? '确定启用选中的 ' + ids.length + ' 个用户吗？'
+        : '禁用后选中的 ' + ids.length + ' 个用户将无法登录，确定继续吗？',
+      confirmText: enabling ? '批量启用' : '批量禁用',
+      danger: !enabling
+    });
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await RBAC.api('/api/users/batch/status', {
+        method: 'POST',
+        body: { ids: ids, status: status }
+      });
+      RBAC.toast(enabling ? '批量启用成功' : '批量禁用成功', 'success');
+      clearSelection();
+      loadList();
+    } catch (e) {
+      RBAC.toast(e.message || '批量操作失败', 'error');
+    }
+  }
+
+  async function batchDelete() {
+    var ids = selectedIds();
+    if (ids.length === 0) {
+      return;
+    }
+    var confirmed = await AdminPage.confirm({
+      title: '批量删除用户',
+      message: '确定删除选中的 ' + ids.length + ' 个用户吗？该操作无法恢复。',
+      confirmText: '批量删除',
+      danger: true
+    });
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await RBAC.api('/api/users/batch/delete', {
+        method: 'POST',
+        body: { ids: ids }
+      });
+      RBAC.toast('批量删除成功', 'success');
+      clearSelection();
+      if (state.items.length === ids.length && state.page > 0) {
+        state.page -= 1;
+      }
+      loadList();
+    } catch (e) {
+      RBAC.toast(e.message || '批量删除失败', 'error');
+    }
   }
 
   function renderPager() {

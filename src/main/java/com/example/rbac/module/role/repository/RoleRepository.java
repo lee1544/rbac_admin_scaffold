@@ -1,6 +1,8 @@
 package com.example.rbac.module.role.repository;
 
 import com.example.rbac.module.role.entity.Role;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -23,5 +25,7 @@ public interface RoleRepository extends JpaRepository<Role, Integer> {
     @Query("select r from Role r where r.orgId = :orgId " +
             "and (:roleName is null or :roleName = '' or r.roleName like concat('%', concat(:roleName, '%'))) " +
             "order by r.id")
-    List<Role> searchByOrgId(@Param("orgId") Integer orgId, @Param("roleName") String roleName);
+    Page<Role> searchByOrgId(@Param("orgId") Integer orgId,
+                             @Param("roleName") String roleName,
+                             Pageable pageable);
 }

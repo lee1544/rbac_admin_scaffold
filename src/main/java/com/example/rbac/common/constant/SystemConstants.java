@@ -56,6 +56,9 @@ public final class SystemConstants {
         permissions.put("permission:update", "更新权限");
         permissions.put("permission:delete", "删除权限");
 
+        permissions.put("login-log:view", "查看登录日志");
+        permissions.put("audit-log:view", "查看审计日志");
+
         BASE_PERMISSIONS = Collections.unmodifiableMap(permissions);
     }
 
@@ -66,7 +69,8 @@ public final class SystemConstants {
             "user:view", "user:create", "user:update", "user:delete", "user:assign-role", "user:reset-password",
             "org:view", "org:update",
             "role:view", "role:create", "role:update", "role:delete", "role:assign-permission",
-            "permission:view"
+            "permission:view",
+            "login-log:view", "audit-log:view"
     };
 
     /**

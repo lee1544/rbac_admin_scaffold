@@ -1058,6 +1058,45 @@ textarea:disabled {
   gap: 8px;
 }
 
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--brand-soft);
+}
+
+.batch-summary {
+  color: var(--brand-dark);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.th-select,
+.td-select {
+  width: 42px;
+  padding-right: 0;
+  text-align: center;
+}
+
+.th-select input,
+.td-select input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
 .table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -1391,6 +1430,18 @@ textarea:disabled {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 15px;
+}
+
+.profile-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.profile-meta .field-label {
+  margin: 0;
+  white-space: nowrap;
 }
 
 .modal-foot {
@@ -2043,11 +2094,13 @@ body.modal-open {
     gap: 7px;
   }
 
-  .password-trigger {
+  .password-trigger,
+  .profile-trigger {
     padding: 0 10px;
   }
 
-  .password-trigger span {
+  .password-trigger span,
+  .profile-trigger span {
     display: none;
   }
 
@@ -2097,6 +2150,12 @@ body.modal-open {
   .data-table th,
   .data-table td {
     padding: 10px 11px;
+  }
+
+  .batch-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 12px 16px;
   }
 
   .table-footer {

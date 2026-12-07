@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>登录日志 | RBAC 管理后台</title>
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assets/admin.css">
+</head>
+<body class="admin-body" data-title="登录日志" data-eyebrow="LOGIN LOGS" data-note-title="登录安全" data-note-text="连续登录失败会临时锁定账号，登录记录保留成功与失败明细。" data-permission="login-log:view" data-denied-contact="本组织管理员">
+  <main class="content">
+    <div id="pageContent">
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>登录日志</h2>
+            <p id="listSummary" class="muted">加载中...</p>
+          </div>
+          <div class="panel-actions">
+            <button id="refreshBtn" class="btn btn-ghost btn-sm" type="button">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 5v6h-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              刷新
+            </button>
+          </div>
+        </div>
+
+        <form id="filterForm" class="filters filters-three">
+          <label class="field compact">
+            <span class="field-label">用户名</span>
+            <input id="usernameFilter" type="search" placeholder="按用户名模糊查询">
+          </label>
+          <label class="field compact">
+            <span class="field-label">结果</span>
+            <select id="successFilter">
+              <option value="">全部结果</option>
+              <option value="true">成功</option>
+              <option value="false">失败</option>
+            </select>
+          </label>
+          <div class="filter-actions">
+            <button class="btn btn-primary btn-sm" type="submit">查询</button>
+            <button id="resetFilterBtn" class="btn btn-ghost btn-sm" type="button">重置</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>登录时间</th>
+                <th>用户名</th>
+                <th>用户</th>
+                <th>组织</th>
+                <th>IP</th>
+                <th>客户端</th>
+                <th>结果</th>
+                <th>失败原因</th>
+              </tr>
+            </thead>
+            <tbody id="loginLogTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="table-footer">
+          <div id="pageInfo" class="muted">&mdash;</div>
+          <div class="pager">
+            <select id="pageSize" class="select-compact" aria-label="每页数量">
+              <option value="10">10 条 / 页</option>
+              <option value="20">20 条 / 页</option>
+              <option value="50">50 条 / 页</option>
+            </select>
+            <button id="firstPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">首页</button>
+            <button id="prevPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">上一页</button>
+            <span id="pageNumber" class="page-number">0 / 0</span>
+            <button id="nextPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">下一页</button>
+            <button id="lastPageBtn" class="btn btn-ghost btn-sm pager-btn" type="button">末页</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+
+  <script src="./assets/common.js"></script>
+  <script src="./assets/layout.js"></script>
+  <script src="./assets/page.js"></script>
+  <script src="./assets/login-logs.js"></script>
+</body>
+</html>

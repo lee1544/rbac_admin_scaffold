@@ -294,11 +294,12 @@ class SecurityHardeningIntegrationTest {
         int orgViewId = permissionRepository.findByPermissionCode("org:view").get().getId();
         assignPermissions(adminToken, roleId, orgViewId);
 
-        MvcResult result = mockMvc.perform(get("/api/roles")
+        MvcResult result = mockMvc.perform(get("/api/roles?page=0&size=100")
                         .header("Authorization", bearer(adminToken)))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode items = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        JsonNode items = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("items");
         JsonNode target = null;
         for (JsonNode item : items) {
             if (item.path("id").asInt() == roleId) {

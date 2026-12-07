@@ -9,6 +9,9 @@
     roles: [],
     keyword: '',
     status: '',
+    page: 0,
+    size: 10,
+    pageData: null,
     editing: null
   };
 
@@ -34,16 +37,35 @@
   function bindEvents() {
     el('filterForm').addEventListener('submit', function (event) {
       event.preventDefault();
-      state.keyword = el('keyword').value.trim().toLowerCase();
+      state.keyword = el('keyword').value.trim();
       state.status = el('statusFilter').value;
-      renderTable();
+      state.page = 0;
+      loadAll();
     });
     el('resetFilterBtn').addEventListener('click', function () {
       el('keyword').value = '';
       el('statusFilter').value = '';
       state.keyword = '';
       state.status = '';
-      renderTable();
+      state.page = 0;
+      loadAll();
+    });
+    el('pageSize').addEventListener('change', function () {
+      state.size = Number(el('pageSize').value) || 10;
+      state.page = 0;
+      loadAll();
+    });
+    el('firstPageBtn').addEventListener('click', function () {
+      goPage(0);
+    });
+    el('prevPageBtn').addEventListener('click', function () {
+      goPage(state.page - 1);
+    });
+    el('nextPageBtn').addEventListener('click', function () {
+      goPage(state.page + 1);
+    });
+    el('lastPageBtn').addEventListener('click', function () {
+      goPage(state.pageData ? state.pageData.totalPages - 1 : 0);
     });
     el('refreshBtn').addEventListener('click', loadAll);
     el('createBtn').addEventListener('click', openCreate);
@@ -72,7 +94,16 @@
 
   async function loadAll() {
     el('listSummary').textContent = '加载中...';
-    var permissionsRequest = RBAC.api('/api/permissions').then(
+    var query = new URLSearchParams();
+    query.set('page', String(state.page));
+    query.set('size', String(state.size));
+    if (state.keyword) {
+      query.set('keyword', state.keyword);
+    }
+    if (state.status !== '') {
+      query.set('status', state.status);
+    }
+    var permissionsRequest = RBAC.api('/api/permissions?' + query.toString()).then(
       function (data) {
         return { data: data };
       },
@@ -80,7 +111,7 @@
         return { error: error };
       }
     );
-    var rolesRequest = RBAC.api('/api/roles').then(
+    var rolesRequest = RBAC.api('/api/roles?page=0&size=100').then(
       function (data) {
         return { data: data };
       },
@@ -94,14 +125,44 @@
     if (permissionsResult.error) {
       state.permissions = [];
       state.roles = [];
+      state.pageData = null;
       renderError(permissionsResult.error.message);
+      renderPager();
       return;
     }
-    state.permissions = Array.isArray(permissionsResult.data) ? permissionsResult.data : [];
+    state.pageData = permissionsResult.data || { items: [], totalElements: 0, totalPages: 0 };
+    state.permissions = Array.isArray(state.pageData.items) ? state.pageData.items : [];
+    if (state.permissions.length === 0 && state.page > 0 && state.pageData.totalElements > 0) {
+      state.page -= 1;
+      return loadAll();
+    }
 
     var rolesResult = results[1];
-    state.roles = !rolesResult.error && Array.isArray(rolesResult.data) ? rolesResult.data : [];
+    state.roles = rolesResult.error || !rolesResult.data || !Array.isArray(rolesResult.data.items)
+      ? []
+      : rolesResult.data.items;
     renderTable();
+    renderPager();
+  }
+
+  function renderPager() {
+    var data = state.pageData || { totalElements: 0, totalPages: 0 };
+    var totalPages = data.totalPages || 0;
+    el('pageInfo').textContent = '共 ' + data.totalElements + ' 个权限';
+    el('pageNumber').textContent = totalPages === 0 ? '0 / 0' : (state.page + 1) + ' / ' + totalPages;
+    el('firstPageBtn').disabled = state.page <= 0;
+    el('prevPageBtn').disabled = state.page <= 0;
+    el('nextPageBtn').disabled = totalPages === 0 || state.page >= totalPages - 1;
+    el('lastPageBtn').disabled = totalPages === 0 || state.page >= totalPages - 1;
+  }
+
+  function goPage(page) {
+    var totalPages = state.pageData ? state.pageData.totalPages : 0;
+    if (page < 0 || (totalPages > 0 && page >= totalPages) || (!state.pageData && page > 0)) {
+      return;
+    }
+    state.page = page;
+    loadAll();
   }
 
   function categoryOf(code) {
@@ -117,31 +178,16 @@
     });
   }
 
-  function filteredPermissions() {
-    return state.permissions.filter(function (permission) {
-      if (state.status !== '' && String(permission.status) !== state.status) {
-        return false;
-      }
-      if (!state.keyword) {
-        return true;
-      }
-      var text = ((permission.permissionCode || '') + ' ' + (permission.permissionName || '')).toLowerCase();
-      return text.indexOf(state.keyword) !== -1;
-    });
-  }
-
   function renderTable() {
     var body = el('permissionTableBody');
-    var items = filteredPermissions();
+    var items = state.permissions;
     var canUpdate = AdminPage.can('permission:update');
     var canDelete = AdminPage.can('permission:delete');
-    var enabledCount = state.permissions.filter(function (permission) {
-      return Number(permission.status) === 1;
-    }).length;
+    var total = state.pageData ? state.pageData.totalElements : items.length;
 
-    el('listSummary').textContent = '共 ' + state.permissions.length + ' 个权限，' + enabledCount + ' 个启用'
-      + (state.keyword || state.status !== '' ? '，当前筛选 ' + items.length + ' 个' : '');
-    el('pageInfo').textContent = '共 ' + state.permissions.length + ' 个权限';
+    el('listSummary').textContent = '共 ' + total + ' 个权限'
+      + (state.keyword ? '，关键字：' + state.keyword : '')
+      + (state.status !== '' ? '，状态：' + (state.status === '1' ? '启用' : '禁用') : '');
 
     if (items.length === 0) {
       body.innerHTML = '<tr><td colspan="7"><div class="table-state table-empty"><strong>没有匹配的权限</strong><span>请调整关键字或状态筛选。</span></div></td></tr>';

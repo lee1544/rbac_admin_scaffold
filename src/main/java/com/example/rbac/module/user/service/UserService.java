@@ -216,6 +216,69 @@ public class UserService {
         eventPublisher.publishEvent(new UserSecurityStateChangedEvent(userId));
     }
 
+    /**
+     * Batch status changes validate every target before mutating any of them, so a
+     * rejected request cannot leave the selection half-updated.
+     */
+    @Transactional
+    public void batchUpdateStatus(List<Integer> userIds,
+                                  Integer status,
+                                  Integer currentUserId,
+                                  Integer currentOrgId) {
+        validateStatus(status);
+        List<User> users = loadUsersForBatch(userIds, currentUserId, currentOrgId);
+        if (Integer.valueOf(SystemConstants.STATUS_DISABLED).equals(status)) {
+            for (User user : users) {
+                if (user.getId().equals(currentUserId)) {
+                    throw new BusinessException("不能禁用当前登录用户");
+                }
+            }
+        }
+        for (User user : users) {
+            applyStatus(user, status);
+            userRepository.save(user);
+        }
+    }
+
+    @Transactional
+    public void batchDeleteUsers(List<Integer> userIds, Integer currentUserId, Integer currentOrgId) {
+        List<User> users = loadUsersForBatch(userIds, currentUserId, currentOrgId);
+        for (User user : users) {
+            if (user.getId().equals(currentUserId)) {
+                throw new BusinessException("不能删除当前登录用户");
+            }
+            if (userRoleService.isSuperAdmin(user.getId())) {
+                throw new BusinessException("超级管理员不能删除");
+            }
+        }
+        for (User user : users) {
+            userRoleRepository.deleteByUserId(user.getId());
+            userRepository.delete(user);
+            eventPublisher.publishEvent(new UserPermissionsChangedEvent(user.getId()));
+            eventPublisher.publishEvent(new UserSecurityStateChangedEvent(user.getId()));
+        }
+    }
+
+    private List<User> loadUsersForBatch(List<Integer> userIds,
+                                         Integer currentUserId,
+                                         Integer currentOrgId) {
+        if (userIds == null) {
+            throw new BusinessException("请选择用户");
+        }
+        List<Integer> distinctIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        if (distinctIds.isEmpty()) {
+            throw new BusinessException("请选择用户");
+        }
+        List<User> users = distinctIds.stream()
+                .map(this::findUser)
+                .collect(Collectors.toList());
+        users.forEach(user -> checkOrgAccess(user, currentUserId, currentOrgId));
+        return users;
+    }
+
     @Transactional
     public void assignRolesToUser(Integer userId,
                                   List<Integer> roleIds,

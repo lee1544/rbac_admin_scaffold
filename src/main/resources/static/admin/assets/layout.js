@@ -25,6 +25,9 @@
     logout: '<svg viewBox="0 0 24 24" fill="none"><path d="M9 5H5.5A1.5 1.5 0 004 6.5v11A1.5 1.5 0 005.5 19H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 8l4 4-4 4M18 12H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     menu: '<svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     password: '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="8" cy="12" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M11.5 12H21M17 12v3M20 12v2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    profile: '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c.7-3.4 3.2-5.5 7-5.5s6.3 2.1 7 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    loginLogs: '<svg viewBox="0 0 24 24" fill="none"><rect x="5" y="4" width="14" height="16" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M9 8h6M9 12h6M9 16h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15.5 16.5l1.5 1.5 3-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    auditLogs: '<svg viewBox="0 0 24 24" fill="none"><path d="M7 4h10a2 2 0 012 2v14l-3-2-2 2-2-2-2 2-3-2V6a2 2 0 012-2z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6M9 11h6M9 14h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     brand: '<svg viewBox="0 0 32 32" fill="none"><path d="M5 7.5h22M5 16h22M5 24.5h22" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M10.5 7.5v17M21.5 7.5v17" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".5"/></svg>'
   };
 
@@ -33,7 +36,9 @@
     { href: './organizations.html', label: '组织管理', permission: 'org:view', icon: ICONS.organizations },
     { href: './users.html', label: '用户管理', permission: 'user:view', icon: ICONS.users },
     { href: './roles.html', label: '角色管理', permission: 'role:view', icon: ICONS.roles },
-    { href: './permissions.html', label: '权限管理', permission: 'permission:view', icon: ICONS.permissions }
+    { href: './permissions.html', label: '权限管理', permission: 'permission:view', icon: ICONS.permissions },
+    { href: './login-logs.html', label: '登录日志', permission: 'login-log:view', icon: ICONS.loginLogs },
+    { href: './audit-logs.html', label: '审计日志', permission: 'audit-log:view', icon: ICONS.auditLogs }
   ];
 
   function escapeHtml(value) {
@@ -113,6 +118,10 @@
       + '        <small id="topbarUserOrg">-</small>'
       + '      </span>'
       + '    </span>'
+      + '    <button class="btn btn-ghost btn-sm profile-trigger" type="button" aria-label="个人资料" title="个人资料" data-edit-profile>'
+      + ICONS.profile
+      + '      <span>个人资料</span>'
+      + '    </button>'
       + '    <button class="btn btn-ghost btn-sm password-trigger" type="button" aria-label="修改密码" title="修改密码" data-change-password>'
       + ICONS.password
       + '      <span>修改密码</span>'

@@ -1,6 +1,6 @@
 # RBAC Admin Scaffold
 
-一个可直接复用的 **RBAC 后台管理脚手架**，基于 Java 8 + Spring Boot 2.6.13 构建，提供组织、用户、角色、权限四个核心模块的完整后端能力。
+一个可直接复用的 **RBAC 后台管理脚手架**，基于 Java 8 + Spring Boot 2.6.13 构建，提供组织、用户、角色、权限四个核心模块的完整后端能力，并内置个人中心、登录失败锁定、登录日志、操作审计、批量操作与列表分页。
 
 项目采用 **按功能模块分包（package by feature）** 的结构，每个模块内部自带 `controller / dto / entity / repository / service`，便于按业务裁剪、扩展或直接复制到新项目。
 
@@ -59,27 +59,32 @@ rbac_admin_scaffold
     │   │   ├── RbacAdminApplication.java
     │   │   ├── common                 # 通用能力，与业务模块无关
     │   │   │   ├── api                # ApiResponse / PageResponse
+    │   │   │   ├── audit              # @AuditLog 注解与 AOP 切面
     │   │   │   ├── constant           # 系统常量、内置权限定义
     │   │   │   ├── entity             # BaseEntity（创建/更新时间）
     │   │   │   ├── event              # 权限缓存失效事件
     │   │   │   ├── exception          # 统一异常与全局异常处理
-    │   │   │   └── security           # 登录上下文、权限注解、缓存、401/403 处理
+    │   │   │   ├── security           # 登录上下文、权限注解、缓存、401/403 处理
+    │   │   │   └── util               # RequestUtils（IP / UA 解析）
     │   │   ├── bootstrap              # 启动装配与种子数据
     │   │   │   ├── DataInitializer.java
     │   │   │   ├── config             # SecurityConfig / WebConfig(CORS)
     │   │   │   └── web                # AdminPageController（/admin 入口）
     │   │   └── module                 # 业务模块（按功能分包）
-    │   │       ├── auth               # 登录、登出、当前用户信息、JWT
-    │   │       ├── user               # 用户管理、角色分配、密码管理
+    │   │       ├── auth               # 登录、登出、个人资料、登录日志、失败锁定、JWT
+    │   │       ├── user               # 用户管理、角色分配、密码管理、批量操作
     │   │       ├── organization       # 组织管理、组织初始化
     │   │       ├── role               # 角色管理、角色授权
-    │   │       └── permission         # 权限管理、权限校验切面
+    │   │       ├── permission         # 权限管理、权限校验切面
+    │   │       └── audit              # 操作审计日志查询
     │   └── resources
     │       ├── application.properties
     │       ├── application-dev.properties
     │       ├── application-prod.properties
     │       ├── db/migration
-    │       │   └── V1__init.sql       # Flyway 建表脚本
+    │       │   ├── V1__init.sql          # 核心表
+    │       │   ├── V2__password_security.sql
+    │       │   └── V3__login_and_audit_log.sql
     │       └── static/admin           # 内置静态管理后台
     │           ├── login.html
     │           ├── index.html
@@ -87,10 +92,14 @@ rbac_admin_scaffold
     │           ├── users.html
     │           ├── roles.html
     │           ├── permissions.html
+    │           ├── login-logs.html
+    │           ├── audit-logs.html
     │           └── assets             # admin.css / common.js / layout.js / page.js / 页面脚本
     └── test
         ├── java/com/example/rbac
         │   ├── AuthIntegrationTest.java
+        │   ├── FeatureExpansionIntegrationTest.java
+        │   ├── SecurityHardeningIntegrationTest.java
         │   ├── RbacAdminApplicationTests.java
         │   ├── common/api/PageResponseTest.java
         │   └── module/auth/security/JwtTokenProviderTest.java
@@ -222,9 +231,11 @@ http://localhost:8080/admin
 | 登录 | `/admin/login.html` | JWT 登录，记住用户名 |
 | 概览 | `/admin/index.html` | 当前账号信息与用户/组织/角色/权限数量 |
 | 组织管理 | `/admin/organizations.html` | 组织 CRUD、启停、创建组织时初始化管理员 |
-| 用户管理 | `/admin/users.html` | 用户 CRUD、启停、角色分配、重置密码 |
-| 角色管理 | `/admin/roles.html` | 角色 CRUD、按模块分组分配权限 |
-| 权限管理 | `/admin/permissions.html` | 权限 CRUD、启停 |
+| 用户管理 | `/admin/users.html` | 用户 CRUD、启停、角色分配、重置密码、批量启用/禁用/删除 |
+| 角色管理 | `/admin/roles.html` | 角色 CRUD、按模块分组分配权限、分页 |
+| 权限管理 | `/admin/permissions.html` | 权限 CRUD、启停、分页 |
+| 登录日志 | `/admin/login-logs.html` | 登录成功/失败记录、用户名与结果筛选 |
+| 审计日志 | `/admin/audit-logs.html` | 关键写操作记录、模块/操作/用户筛选、参数脱敏 |
 
 实现说明：
 
@@ -233,7 +244,7 @@ http://localhost:8080/admin
 - 页面外壳（侧边栏、顶栏、修改密码入口、无权限提示）由 `assets/layout.js` 统一渲染，各页面 HTML 只保留内容区，并通过 `<body>` 上的 `data-title`、`data-eyebrow`、`data-note-*`、`data-permission` 声明自身信息；
 - `/admin/**` 静态页面本身放行，未登录访问业务页面会被前端跳转到登录页；
 - 菜单与操作按钮根据当前账号权限动态显示（`data-any-permission`）；
-- 登录后可在任意页面顶部“修改密码”，需校验当前密码；修改成功后会吊销旧 Token 并跳转登录页，需使用新密码重新登录；首次登录提醒中也可直接打开修改窗口；
+- 登录后可在任意页面顶部“个人资料”修改自己的姓名；“修改密码”需校验当前密码，修改成功后会吊销旧 Token 并跳转登录页；个人资料弹窗中还可“退出所有设备”，立即使全部已签发 Token 失效；
 - 超级管理员可在用户/角色页按组织筛选，并可在选中组织下创建用户/角色；
 - 前端 JS 命名空间为 `window.RBAC`，localStorage key 使用 `rbac.admin.*`，便于与宿主项目区分；
 - `assets/common.js` 会自动解包后端统一的 `ApiResponse`，页面代码直接使用 `data`。
@@ -279,6 +290,8 @@ spring.profiles.active=${SPRING_PROFILES_ACTIVE:dev}
 | `JWT_SECRET` | JWT 签名密钥，生产必须替换 | 内置开发密钥 |
 | `JWT_EXPIRATION` | Token 有效期（秒） | `604800`（7 天） |
 | `SESSION_CACHE_SECONDS` | JWT 鉴权账号快照缓存时间（秒），越小吊销越及时 | `30` |
+| `LOGIN_MAX_FAILURES` | 连续登录失败多少次后临时锁定账号 | `5` |
+| `LOGIN_LOCK_SECONDS` | 登录失败锁定时长（秒） | `300` |
 | `DEV_BYPASS_TOKEN` | 开发免登录令牌，空值表示关闭 | 空 |
 | `CORS_ALLOWED_ORIGINS` | 允许的跨域来源，逗号分隔 | `*` |
 | `DB_URL` | JDBC 连接串 | dev 有默认值，prod 必填 |
@@ -304,9 +317,10 @@ spring.flyway.validate-on-migrate=true
 - 迁移脚本位置：`src/main/resources/db/migration`
 - 当前版本：
   - `V1__init.sql`：创建 6 张核心表及索引；
-  - `V2__password_security.sql`：为 `t_user` 增加 `must_change_password`、`token_version`
+  - `V2__password_security.sql`：为 `t_user` 增加 `must_change_password`、`token_version`；
+  - `V3__login_and_audit_log.sql`：创建 `t_login_log`、`t_audit_log` 及查询索引
 - 执行记录：`flyway_schema_history`
-- 新增变更：添加 `V3__xxx.sql`，启动时自动执行
+- 新增变更：添加 `V4__xxx.sql`，启动时自动执行
 - 已执行过的迁移脚本不要修改，否则校验会失败
 
 > 测试环境使用 `src/test/resources/application.properties`，启用测试专用 H2 并关闭 Flyway，不依赖本机 MySQL。
@@ -325,6 +339,8 @@ spring.flyway.validate-on-migrate=true
 | `t_user_role` | 用户-角色关联 |
 | `t_permission` | 权限（以权限编码作为校验依据） |
 | `t_role_permission` | 角色-权限关联 |
+| `t_login_log` | 登录日志（成功与失败尝试） |
+| `t_audit_log` | 操作审计日志（`@AuditLog` 标注的方法） |
 
 建表脚本由 Flyway 管理，见 `src/main/resources/db/migration/V1__init.sql`。应用启动时先执行迁移建表，再由 `DataInitializer` 幂等补齐权限、默认组织、系统角色和默认账号。
 
@@ -353,6 +369,10 @@ spring.flyway.validate-on-migrate=true
 | 组织 | `org:view` `org:create` `org:update` `org:delete` |
 | 角色 | `role:view` `role:create` `role:update` `role:delete` `role:assign-permission` |
 | 权限 | `permission:view` `permission:create` `permission:update` `permission:delete` |
+| 登录日志 | `login-log:view` |
+| 审计日志 | `audit-log:view` |
+
+> `ORG_ADMIN_*` 默认包含 `login-log:view`、`audit-log:view`，但查询结果自动限制在本组织范围内；超级管理员可跨组织查看。
 
 ### 5.4 权限校验流程
 
@@ -361,7 +381,7 @@ spring.flyway.validate-on-migrate=true
    - 用户仍然存在；
    - 用户状态为启用；
    - 用户所属组织状态为启用；
-   - token 中的 `tokenVersion` 与用户当前版本一致。修改密码、重置密码、启用/禁用账号都会递增版本，从而吊销旧 Token。
+   - token 中的 `tokenVersion` 与用户当前版本一致。修改密码、重置密码、启用/禁用账号、退出所有设备都会递增版本，从而吊销旧 Token。
 3. 用户/组织快照从 `UserSessionCache` 读取（默认 30 秒，`SESSION_CACHE_SECONDS` 可调，设为 `0` 关闭）。本实例在事务提交后立即清理相关缓存；其他实例最迟在 TTL 到期后拒绝旧 Token。
 4. 权限编码从 `UserPermissionCache`（Guava 本地缓存）读取；缓存未命中时查库并回填。
 5. Controller 方法上的 `@RequirePermission("xxx")` 由 `PermissionAspect` 拦截校验。
@@ -410,9 +430,14 @@ spring.flyway.validate-on-migrate=true
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | 公开 | 登录，返回 token 与用户信息 |
+| POST | `/api/auth/login` | 公开 | 登录，返回 token 与用户信息；连续失败会临时锁定 |
 | GET | `/api/auth/userinfo` | 登录 | 当前用户信息、角色、权限 |
+| GET | `/api/auth/profile` | 登录 | 当前用户个人资料 |
+| PUT | `/api/auth/profile` | 登录 | 修改自己的姓名（不涉及组织、状态、角色） |
 | POST | `/api/auth/logout` | 登录 | 登出，将 token 加入本地黑名单 |
+| POST | `/api/auth/logout-all` | 登录 | 递增 `tokenVersion`，吊销该账号全部已签发 Token |
+
+登录失败锁定默认连续 `5` 次失败锁定 `300` 秒，可通过 `LOGIN_MAX_FAILURES`、`LOGIN_LOCK_SECONDS` 调整；计数保存在进程内存，多实例部署建议替换为 Redis。
 
 ### 6.2 用户
 
@@ -423,6 +448,8 @@ spring.flyway.validate-on-migrate=true
 | GET | `/api/users/{id}` | `user:view` | 用户详情 |
 | PUT | `/api/users/{id}` | `user:update` | 更新姓名/状态 |
 | PUT | `/api/users/{id}/status?status=1` | `user:update` | 启用/禁用用户 |
+| POST | `/api/users/batch/status` | `user:update` | 批量启用/禁用，请求体 `{"ids":[1,2],"status":1}` |
+| POST | `/api/users/batch/delete` | `user:delete` | 批量删除，请求体 `{"ids":[1,2]}` |
 | PUT | `/api/users/{id}/password` | 本人 | 修改自己的密码 |
 | PUT | `/api/users/{id}/reset-password` | `user:reset-password` | 重置为系统默认密码 |
 | PUT | `/api/users/{id}/first-login-password` | 本人 | 首次登录/重置后设置新密码 |
@@ -473,7 +500,7 @@ spring.flyway.validate-on-migrate=true
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/roles?roleName=&orgId=` | `role:view` | 查询角色（超级管理员可指定组织） |
+| GET | `/api/roles?page=0&size=10&roleName=&orgId=` | `role:view` | 分页查询角色（超级管理员可指定组织） |
 | GET | `/api/roles/{id}` | `role:view` | 角色详情（含权限） |
 | POST | `/api/roles` | `role:create` | 创建角色 |
 | PUT | `/api/roles/{id}` | `role:update` | 更新角色 |
@@ -506,12 +533,25 @@ spring.flyway.validate-on-migrate=true
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/permissions?code=&name=&status=` | `permission:view` | 查询权限 |
+| GET | `/api/permissions?page=0&size=10&keyword=&code=&name=&status=` | `permission:view` | 分页查询权限（`keyword` 同时匹配编码与名称） |
 | GET | `/api/permissions/{id}` | `permission:view` | 权限详情 |
 | POST | `/api/permissions` | `permission:create` | 创建权限 |
 | PUT | `/api/permissions/{id}` | `permission:update` | 更新权限（编码或状态变化会清理相关用户权限缓存） |
 | PUT | `/api/permissions/{id}/status?status=1` | `permission:update` | 启用/禁用权限并清理相关用户权限缓存 |
 | DELETE | `/api/permissions/{id}` | `permission:delete` | 删除权限（已分配时拒绝） |
+
+### 6.6 登录日志与审计日志
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/login-logs?page=0&size=10&username=&success=&orgId=` | `login-log:view` | 分页查询登录日志，`success=true/false` |
+| GET | `/api/audit-logs?page=0&size=10&module=&action=&username=&success=&orgId=` | `audit-log:view` | 分页查询操作审计日志 |
+
+- 非超级管理员查询时强制限制在当前组织，`orgId` 参数只对超级管理员生效；
+- 登录日志记录用户名、用户/组织、IP、User-Agent、成功与否及失败原因；
+- 审计日志由 `@AuditLog(module, action)` 注解 + `AuditLogAspect` 自动写入，记录操作人、请求方法/路径、耗时、结果与错误信息；
+- 请求参数中的 `password`、`token`、`secret` 字段会被脱敏为 `***`；
+- 审计记录使用独立事务写入，即使业务操作失败并回滚，也会留下失败记录。
 
 ---
 
@@ -530,7 +570,7 @@ module/product
 └── service/ProductService.java
 ```
 
-如果新模块需要新表，在 `src/main/resources/db/migration` 下新增迁移脚本（例如 `V2__product.sql`），应用启动时 Flyway 会自动执行。不要修改已经执行过的 `V1__init.sql`。
+如果新模块需要新表，在 `src/main/resources/db/migration` 下新增迁移脚本（例如 `V4__product.sql`），应用启动时 Flyway 会自动执行。不要修改已经执行过的迁移脚本。
 
 在 `SystemConstants.BASE_PERMISSIONS` 中登记权限编码，例如：
 
@@ -577,6 +617,7 @@ public ApiResponse<Product> create(@Valid @RequestBody CreateProductRequest requ
 
 - 用户列表按页批量加载组织与角色（固定 4 条查询/页），不再逐行查询组织和角色；
 - 角色列表一次性加载整页角色的权限关联（2 条查询），不再逐角色查询；
+- 角色、权限、登录日志、审计日志均服务端分页，避免全量返回；
 - JWT 每个请求只解析一次 claims，避免重复验签；账号/组织状态走 `UserSessionCache`。
 
 ---
@@ -591,9 +632,9 @@ public ApiResponse<Product> create(@Valid @RequestBody CreateProductRequest requ
 4. **使用 HTTPS**：JWT 通过 Authorization 头传输，必须部署在 HTTPS 之后。
 5. **限制 CORS**：生产环境将 `CORS_ALLOWED_ORIGINS` 配置为明确的域名，不要使用 `*`。
 6. **管理数据库账号**：生产环境使用最小权限数据库账号，并通过环境变量提供连接信息。
-7. **管理表结构**：生产环境通过 Flyway 新增 `V2__xxx.sql` 等迁移脚本升级表结构，不要修改已执行过的脚本。
-8. **补充审计与限流**：登录失败次数限制、操作审计日志、接口限流等需按实际业务补充。
-9. **Token 吊销**：修改/重置密码及账号启停会通过 `token_version` 吊销旧 Token；本实例立即生效，其他实例最迟在 `SESSION_CACHE_SECONDS`（默认 30 秒）后生效，安全要求更高时可调小或关闭该缓存。登出黑名单仍保存在进程内存，多实例场景请替换为 Redis。
+7. **管理表结构**：生产环境通过 Flyway 新增 `V4__xxx.sql` 等迁移脚本升级表结构，不要修改已执行过的脚本。
+8. **审计与限流**：内置登录失败锁定与操作审计（均为单机内存/本地表实现）；生产环境建议将失败计数替换为 Redis，并将日志表归档到独立日志存储，接口限流需按实际业务补充。
+9. **Token 吊销**：修改/重置密码、账号启停和“退出所有设备”都会通过 `token_version` 吊销旧 Token；本实例立即生效，其他实例最迟在 `SESSION_CACHE_SECONDS`（默认 30 秒）后生效，安全要求更高时可调小或关闭该缓存。登出黑名单仍保存在进程内存，多实例场景请替换为 Redis。
 10. **权限缓存一致性**：跨实例部署时，角色权限变更需要广播失效事件。
 
 ---
@@ -614,7 +655,12 @@ mvn test
 - 修改密码后旧 Token 失效，首次登录改密接口仅对 `must_change_password` 账号开放；
 - 系统保留角色编码禁止通过接口创建；
 - 角色禁用后其权限立即失效；
-- 用户列表返回组织名与角色名，角色列表返回权限，结构不受批量查询改造影响。
+- 用户列表返回组织名与角色名，角色/权限列表按页返回并附带完整分页元数据；
+- 个人资料只能修改姓名，不能修改组织或状态；
+- 批量启用/禁用/删除会先校验整批用户，任一目标非法时不产生部分更新；
+- 登录失败会写入登录日志，连续失败会触发临时锁定；
+- 审计日志记录关键写操作，密码等敏感参数不会以明文落库；
+- `logout-all` 后同一账号的全部旧 Token 立即失效。
 
 ---
 

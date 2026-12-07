@@ -1,6 +1,8 @@
 package com.example.rbac.module.permission.repository;
 
 import com.example.rbac.module.permission.entity.Permission;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -36,10 +38,14 @@ public interface PermissionRepository extends JpaRepository<Permission, Integer>
     List<Permission> findActiveByRoleIds(@Param("roleIds") Collection<Integer> roleIds);
 
     @Query("select p from Permission p where " +
+            "(:keyword is null or :keyword = '' or p.permissionCode like concat('%', concat(:keyword, '%')) " +
+            "or p.permissionName like concat('%', concat(:keyword, '%'))) and " +
             "(:code is null or :code = '' or p.permissionCode like concat('%', concat(:code, '%'))) and " +
             "(:name is null or :name = '' or p.permissionName like concat('%', concat(:name, '%'))) and " +
             "(:status is null or p.status = :status) order by p.id")
-    List<Permission> search(@Param("code") String code,
+    Page<Permission> search(@Param("keyword") String keyword,
+                            @Param("code") String code,
                             @Param("name") String name,
-                            @Param("status") Integer status);
+                            @Param("status") Integer status,
+                            Pageable pageable);
 }
