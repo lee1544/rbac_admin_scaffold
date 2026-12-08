@@ -71,6 +71,20 @@
       var allowed = can(node.getAttribute('data-any-permission'));
       node.hidden = !allowed;
     });
+    // A menu group title is meaningless when every item under it is hidden.
+    Array.prototype.forEach.call(scope.querySelectorAll('[data-nav-group]'), function (group) {
+      var items = group.querySelectorAll('[data-any-permission]');
+      if (!items.length) {
+        return;
+      }
+      var visible = false;
+      Array.prototype.forEach.call(items, function (item) {
+        if (!item.hidden) {
+          visible = true;
+        }
+      });
+      group.hidden = !visible;
+    });
   }
 
   function applyPageAccess(permission) {

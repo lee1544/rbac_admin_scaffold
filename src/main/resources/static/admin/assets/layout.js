@@ -31,14 +31,29 @@
     brand: '<svg viewBox="0 0 32 32" fill="none"><path d="M5 7.5h22M5 16h22M5 24.5h22" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M10.5 7.5v17M21.5 7.5v17" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".5"/></svg>'
   };
 
-  var NAV_ITEMS = [
-    { href: './index.html', label: '概览', permission: '', icon: ICONS.overview },
-    { href: './organizations.html', label: '组织管理', permission: 'org:view', icon: ICONS.organizations },
-    { href: './users.html', label: '用户管理', permission: 'user:view', icon: ICONS.users },
-    { href: './roles.html', label: '角色管理', permission: 'role:view', icon: ICONS.roles },
-    { href: './permissions.html', label: '权限管理', permission: 'permission:view', icon: ICONS.permissions },
-    { href: './login-logs.html', label: '登录日志', permission: 'login-log:view', icon: ICONS.loginLogs },
-    { href: './audit-logs.html', label: '审计日志', permission: 'audit-log:view', icon: ICONS.auditLogs }
+  var NAV_GROUPS = [
+    {
+      label: '',
+      items: [
+        { href: './index.html', label: '概览', permission: '', icon: ICONS.overview }
+      ]
+    },
+    {
+      label: '系统管理',
+      items: [
+        { href: './organizations.html', label: '组织管理', permission: 'org:view', icon: ICONS.organizations },
+        { href: './users.html', label: '用户管理', permission: 'user:view', icon: ICONS.users },
+        { href: './roles.html', label: '角色管理', permission: 'role:view', icon: ICONS.roles },
+        { href: './permissions.html', label: '权限管理', permission: 'permission:view', icon: ICONS.permissions }
+      ]
+    },
+    {
+      label: '安全审计',
+      items: [
+        { href: './login-logs.html', label: '登录日志', permission: 'login-log:view', icon: ICONS.loginLogs },
+        { href: './audit-logs.html', label: '审计日志', permission: 'audit-log:view', icon: ICONS.auditLogs }
+      ]
+    }
   ];
 
   function escapeHtml(value) {
@@ -56,8 +71,8 @@
     return /\.html$/.test(file) ? file : 'index.html';
   }
 
-  function navHtml(activeHref) {
-    var links = NAV_ITEMS.map(function (item) {
+  function navGroupHtml(group, activeHref) {
+    var links = group.items.map(function (item) {
       var active = item.href === activeHref;
       return '<a class="nav-item' + (active ? ' is-active' : '') + '" href="' + item.href + '"'
         + (active ? ' aria-current="page"' : '')
@@ -66,6 +81,19 @@
         + '<span class="nav-icon" aria-hidden="true">' + item.icon + '</span>'
         + '<span>' + item.label + '</span>'
         + '</a>';
+    }).join('');
+    if (!links) {
+      return '';
+    }
+    return '<div class="nav-group" data-nav-group>'
+      + (group.label ? '<p class="sidebar-nav-label">' + escapeHtml(group.label) + '</p>' : '')
+      + links
+      + '</div>';
+  }
+
+  function navHtml(activeHref) {
+    var groups = NAV_GROUPS.map(function (group) {
+      return navGroupHtml(group, activeHref);
     }).join('');
 
     return ''
@@ -78,8 +106,7 @@
       + '    </div>'
       + '  </div>'
       + '  <nav class="sidebar-nav" aria-label="管理菜单">'
-      + '    <p class="sidebar-nav-label">系统管理</p>'
-      + links
+      + groups
       + '  </nav>'
       + '  <div class="sidebar-note">'
       + '    <span class="note-dot" aria-hidden="true"></span>'

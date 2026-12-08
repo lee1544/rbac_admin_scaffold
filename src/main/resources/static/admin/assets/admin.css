@@ -736,6 +736,11 @@ textarea:disabled {
   border-top: 1px solid rgba(255, 255, 255, .08);
 }
 
+.nav-group {
+  display: grid;
+  gap: 5px;
+}
+
 .nav-item {
   display: flex;
   align-items: center;
@@ -1640,7 +1645,7 @@ body.modal-open {
   text-transform: uppercase;
 }
 
-.sidebar-nav-label:first-child {
+.sidebar-nav > .nav-group:first-child .sidebar-nav-label {
   margin-top: 2px;
 }
 
