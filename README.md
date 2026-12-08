@@ -82,9 +82,7 @@ rbac_admin_scaffold
     │       ├── application-dev.properties
     │       ├── application-prod.properties
     │       ├── db/migration
-    │       │   ├── V1__init.sql          # 核心表
-    │       │   ├── V2__password_security.sql
-    │       │   └── V3__login_and_audit_log.sql
+    │       │   └── V1__init.sql          # 全部基础表（RBAC + 密码安全 + 日志）
     │       └── static/admin           # 内置静态管理后台
     │           ├── login.html
     │           ├── index.html
@@ -171,7 +169,7 @@ DB_USERNAME=your_user DB_PASSWORD=your_password mvn spring-boot:run
 
 > 默认账号只在第一次启动、数据库中不存在 `admin` 时创建；后续启动不会覆盖已修改的密码。
 >
-> Flyway 执行记录保存在 `flyway_schema_history` 表中。新增表结构变更时，请新增 `V2__xxx.sql`、`V3__xxx.sql` 等迁移脚本，不要修改已执行过的脚本。
+> Flyway 执行记录保存在 `flyway_schema_history` 表中。新增表结构变更时，请新增 `V2__xxx.sql` 等迁移脚本，不要修改已执行过的脚本。
 
 ### 3.4 登录示例
 
@@ -317,12 +315,12 @@ spring.flyway.validate-on-migrate=true
 
 - 迁移脚本位置：`src/main/resources/db/migration`
 - 当前版本：
-  - `V1__init.sql`：创建 6 张核心表及索引；
-  - `V2__password_security.sql`：为 `t_user` 增加 `must_change_password`、`token_version`；
-  - `V3__login_and_audit_log.sql`：创建 `t_login_log`、`t_audit_log` 及查询索引
+  - `V1__init.sql`：一次性创建全部基础表及索引（组织、用户、角色、权限、用户角色、角色权限、登录日志、审计日志），并包含 `t_user.must_change_password`、`t_user.token_version`
 - 执行记录：`flyway_schema_history`
-- 新增变更：添加 `V4__xxx.sql`，启动时自动执行
+- 新增变更：添加 `V2__xxx.sql`，启动时自动执行
 - 已执行过的迁移脚本不要修改，否则校验会失败
+
+> 原 `V1 + V2 + V3` 已合并为单个 `V1__init.sql`。如果数据库已经执行过旧的三个脚本，需要重建数据库（或手动调整 `flyway_schema_history`）后再启动，否则 Flyway 会因校验和不一致而失败。
 
 > 测试环境使用 `src/test/resources/application.properties`，启用测试专用 H2 并关闭 Flyway，不依赖本机 MySQL。
 
@@ -571,7 +569,7 @@ module/product
 └── service/ProductService.java
 ```
 
-如果新模块需要新表，在 `src/main/resources/db/migration` 下新增迁移脚本（例如 `V4__product.sql`），应用启动时 Flyway 会自动执行。不要修改已经执行过的迁移脚本。
+如果新模块需要新表，在 `src/main/resources/db/migration` 下新增迁移脚本（例如 `V2__product.sql`），应用启动时 Flyway 会自动执行。不要修改已经执行过的迁移脚本。
 
 在 `SystemConstants.BASE_PERMISSIONS` 中登记权限编码，例如：
 
@@ -633,7 +631,7 @@ public ApiResponse<Product> create(@Valid @RequestBody CreateProductRequest requ
 4. **使用 HTTPS**：JWT 通过 Authorization 头传输，必须部署在 HTTPS 之后。
 5. **限制 CORS**：生产环境将 `CORS_ALLOWED_ORIGINS` 配置为明确的域名，不要使用 `*`。
 6. **管理数据库账号**：生产环境使用最小权限数据库账号，并通过环境变量提供连接信息。
-7. **管理表结构**：生产环境通过 Flyway 新增 `V4__xxx.sql` 等迁移脚本升级表结构，不要修改已执行过的脚本。
+7. **管理表结构**：生产环境通过 Flyway 新增 `V2__xxx.sql` 等迁移脚本升级表结构，不要修改已执行过的脚本。
 8. **审计与限流**：内置登录失败锁定与操作审计（均为单机内存/本地表实现）；生产环境建议将失败计数替换为 Redis，并将日志表归档到独立日志存储，接口限流需按实际业务补充。
 9. **Token 吊销**：修改/重置密码、账号启停和“退出所有设备”都会通过 `token_version` 吊销旧 Token；本实例立即生效，其他实例最迟在 `SESSION_CACHE_SECONDS`（默认 30 秒）后生效，安全要求更高时可调小或关闭该缓存。登出黑名单仍保存在进程内存，多实例场景请替换为 Redis。
 10. **权限缓存一致性**：跨实例部署时，角色权限变更需要广播失效事件。
