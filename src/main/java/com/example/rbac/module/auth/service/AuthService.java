@@ -63,16 +63,16 @@ public class AuthService {
 
     public LoginResponse login(LoginRequest request, String ip, String userAgent) {
         String username = request.getUsername().trim();
-        if (loginAttemptService.isLocked(username)) {
+        if (loginAttemptService.isLocked(username, ip)) {
             loginLogService.record(username, null, null, ip, userAgent, false, "账号已临时锁定");
-            throw new UnauthorizedException(loginAttemptService.lockedMessage());
+            throw new UnauthorizedException(loginAttemptService.lockedMessage(username, ip));
         }
 
         Optional<User> existing = userRepository.findByUsername(username);
         if (!existing.isPresent()) {
-            boolean locked = loginAttemptService.onFailure(username);
+            boolean locked = loginAttemptService.onFailure(username, ip);
             loginLogService.record(username, null, null, ip, userAgent, false, "用户名或密码错误");
-            throw new UnauthorizedException(locked ? loginAttemptService.lockedMessage() : "用户名或密码错误");
+            throw new UnauthorizedException(locked ? loginAttemptService.lockedMessage(username, ip) : "用户名或密码错误");
         }
 
         User user = existing.get();
@@ -90,13 +90,13 @@ public class AuthService {
             throw new UnauthorizedException("所属组织已被禁用");
         }
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            boolean locked = loginAttemptService.onFailure(username);
+            boolean locked = loginAttemptService.onFailure(username, ip);
             loginLogService.record(username, user.getId(), user.getOrgId(), ip, userAgent, false,
                     locked ? "密码错误，账号已锁定" : "用户名或密码错误");
-            throw new UnauthorizedException(locked ? loginAttemptService.lockedMessage() : "用户名或密码错误");
+            throw new UnauthorizedException(locked ? loginAttemptService.lockedMessage(username, ip) : "用户名或密码错误");
         }
 
-        loginAttemptService.onSuccess(username);
+        loginAttemptService.onSuccess(username, ip);
         user.setLastLoginTime(LocalDateTime.now());
         userRepository.save(user);
         loginLogService.record(username, user.getId(), user.getOrgId(), ip, userAgent, true, null);
